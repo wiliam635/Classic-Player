@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "LayerMix.h"
 #include "ClassicSoundFile.h"
 #include "SystemMemory.h"
 #include "VelocityCurve.h"
@@ -434,10 +435,14 @@ void ClassicPlayerAudioProcessor::timerCallback()
 }
 
 ClassicPlayerAudioProcessor::ClassicPlayerAudioProcessor(juce::File programStorageOverride)
-    : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+    : AudioProcessor([]{ BusesProperties buses;
+        buses.withOutput("Output",juce::AudioChannelSet::stereo(),true);
+        for(int i=2;i<=9;++i)buses.withOutput("Layer Out "+juce::String(i),juce::AudioChannelSet::stereo(),false);
+        return buses;}()),
       parameters(*this, nullptr, "CLASSIC_PLAYER", createParameters()),
       programStorageRoot(std::move(programStorageOverride))
 {
+    analogPresetIndices.fill(-1);
     drumPadFormats.registerBasicFormats();
     buildGenericMidiTables();
     // APVTS parameter objects survive replaceState. Resolve their atomic values
@@ -446,6 +451,7 @@ ClassicPlayerAudioProcessor::ClassicPlayerAudioProcessor(juce::File programStora
     {
         const auto prefix = "layer" + juce::String(layer + 1);
         auto& cached = realtimeLayerParameters[(size_t) layer];
+        cached.Pan = parameters.getRawParameterValue(prefix + "Pan");
         cached.Gain = parameters.getRawParameterValue(prefix + "Gain");
         jassert(cached.Gain != nullptr);
         cached.PreGainDb = parameters.getRawParameterValue(prefix + "PreGainDb");
@@ -755,6 +761,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout ClassicPlayerAudioProcessor:
             juce::ParameterID{"layer" + n + "PitchBendEnabled", 1},
             "Layer " + n + " Pitch Bend Enabled", true));
     }
+    // New pan parameters follow all existing parameters to preserve DAW automation indices.
+    for(int i=0;i<Sf2Engine::layerCount;++i){const auto n=juce::String(i+1);
+        result.push_back(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID{"layer" + n + "Pan",1}, "Layer " + n + " Pan",
+            juce::NormalisableRange<float>(-100.f,100.f,.1f),0.f));
+    }
     return { result.begin(), result.end() };
 }
 
@@ -778,6 +790,11 @@ void ClassicPlayerAudioProcessor::prepareToPlay(double sampleRate, int samplesPe
     analogSynthEngine.prepare(sampleRate, samplesPerBlock);
     hammondEngine.prepare(sampleRate, samplesPerBlock);
     electricPianoEngine.prepare(sampleRate, samplesPerBlock);
+    for(int i=0;i<Sf2Engine::layerCount;++i){
+        layerMixBuffers[(size_t)i].setSize(2,samplesPerBlock);
+        layerPanSmoothing[(size_t)i].reset(sampleRate,.02);
+        layerPanSmoothing[(size_t)i].setCurrentAndTargetValue(realtimeLayerParameters[(size_t)i].Pan->load()/100.f);
+    }
     nordOrganEngine.prepare(sampleRate, samplesPerBlock);
     drumGainScratch.setSize(Sf2Engine::layerCount + 1,samplesPerBlock);
     drumMixScratch.setSize(2,samplesPerBlock);
@@ -846,12 +863,27 @@ void ClassicPlayerAudioProcessor::releaseResources()
 
 bool ClassicPlayerAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 {
-    return layouts.inputBuses.isEmpty()
-        && layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
+    if(wrapperType==wrapperType_Standalone && layouts.inputBuses.isEmpty() && !layouts.outputBuses.isEmpty()){
+        const int channels=layouts.getMainOutputChannelSet().size();
+        if(channels>=2 && channels<=18 && channels%2==0){
+            for(int i=1;i<layouts.outputBuses.size();++i)if(!layouts.outputBuses[i].isDisabled())return false;
+            return true;
+        }
+    }
+    if(!layouts.inputBuses.isEmpty() || layouts.outputBuses.isEmpty()
+       || layouts.outputBuses.size()>9 || layouts.getMainOutputChannelSet()!=juce::AudioChannelSet::stereo())return false;
+    for(int i=1;i<layouts.outputBuses.size();++i)
+        if(!layouts.outputBuses[i].isDisabled() && layouts.outputBuses[i]!=juce::AudioChannelSet::stereo())return false;
+    return true;
 }
 
-void ClassicPlayerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+void ClassicPlayerAudioProcessor::processBlock(juce::AudioBuffer<float>& hostOutput, juce::MidiBuffer& midi)
 {
+    hostOutput.clear();
+    auto mainBus=getBusBuffer(hostOutput,false,0);
+    float* mainChannels[]={mainBus.getWritePointer(0),mainBus.getWritePointer(1)};
+    juce::AudioBuffer<float> buffer(mainChannels,2,hostOutput.getNumSamples());
+    for(auto& mix:layerMixBuffers){mix.setSize(2,buffer.getNumSamples(),false,false,true);mix.clear();}
     juce::AudioProcessLoadMeasurer::ScopedTimer cpuTimer(audioLoad, buffer.getNumSamples());
     lastAudioBlockMs.store(juce::Time::getMillisecondCounter(), std::memory_order_relaxed);
     const auto blockStartHi = juce::Time::getMillisecondCounterHiRes();
@@ -1096,6 +1128,8 @@ void ClassicPlayerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
             layerGain *= juce::Decibels::decibelsToGain(
                 realtime.PreGainDb->load(std::memory_order_relaxed));
         config.gain = layerGain;
+        config.pan = 0; // One final mixer pan for every engine, after stereo effects.
+        config.mixDestination = &layerMixBuffers[(size_t)i];
         for (int target = 0; target < learnTargetCount; ++target)
         {
             config.learnedControlCCs[(size_t) target] = learnedCCs[(size_t) i][(size_t) target]
@@ -1275,7 +1309,7 @@ void ClassicPlayerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     electricPianoEngine.process(buffer, midi, pianoRouting, &routedMidiBuffers);
     for(int i=0;i<activeLayers;++i)if(layerType(i)==LayerType::electricPiano){
         auto& stored=electricPianoLayerConfigs[(size_t)i];const auto& live=pianoRouting[(size_t)i];
-        stored.controls=live.controls;stored.cc=live.cc;stored.channel=live.channel;stored.learning=live.learning;
+        stored.controls=live.controls;stored.preset=live.preset;stored.cc=live.cc;stored.channel=live.channel;stored.learning=live.learning;
     }
     nordOrganEngine.process(buffer, midi, nordOrganRouting, &routedMidiBuffers);
     // MIDI morphs take effect on the next render block, never before their
@@ -1317,7 +1351,7 @@ void ClassicPlayerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         const auto cutoff = realtimeLayerParameters[(size_t)layer].Cutoff->load(std::memory_order_relaxed);
         const auto cutoffFrequency = 80.0f * std::pow(250.0f,
             juce::jlimit(0.0f, 100.0f, cutoff) / 100.0f);
-        bank.render(buffer,config.enabled && !isLayerMuted(layer)
+        bank.render(layerMixBuffers[(size_t)layer],config.enabled && !isLayerMuted(layer)
                     ? realtimeLayerParameters[(size_t)layer].Gain->load(std::memory_order_relaxed)/100.f:0.f,
                     config.highPassHz,juce::jmin(config.lowPassHz, cutoffFrequency),
                     {config.eqLow,config.eqMid,config.eqHigh,
@@ -1334,6 +1368,23 @@ void ClassicPlayerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
             juce::jlimit(0.0f, 100.0f, padStripCutoff.load(std::memory_order_relaxed)) / 100.0f);
         padStripBank.render(buffer, padStripVolume.load(std::memory_order_relaxed) / 100.0f,
                             20.0f, cutoffFrequency, ContinuousPadBank::EqSettings{});
+    }
+    for(int layer=0;layer<activeLayers;++layer){
+        auto& mix=layerMixBuffers[(size_t)layer];
+        auto& pan=layerPanSmoothing[(size_t)layer];
+        pan.setTargetValue(realtimeLayerParameters[(size_t)layer].Pan->load()/100.f);
+        for(int sample=0;sample<mix.getNumSamples();++sample){const auto position=pan.getNextValue();
+            for(int ch=0;ch<2;++ch)mix.getWritePointer(ch)[sample]*=LayerMix::panGain(position,ch);}
+        int bus=juce::jlimit(0,8,engine.getConfig(layer).outputBus);
+        const bool standalone=wrapperType==wrapperType_Standalone;
+        if(standalone){if(2*bus+1>=mainBus.getNumChannels())bus=0;}
+        else {bool enabled[9]{};for(int b=0;b<getBusCount(false)&&b<9;++b)enabled[b]=getBus(false,b)->isEnabled();
+            bus=LayerMix::destination(bus,enabled,juce::jmin(9,getBusCount(false)));}
+        auto busView=getBusBuffer(hostOutput,false,standalone?0:bus);
+        float* channels[]={busView.getWritePointer(standalone?bus*2:0),busView.getWritePointer(standalone?bus*2+1:1)};
+        juce::AudioBuffer<float> destination(channels,2,buffer.getNumSamples());
+        for(int ch=0;ch<juce::jmin(2,destination.getNumChannels());++ch)
+            destination.addFrom(ch,0,mix,ch,0,buffer.getNumSamples());
     }
     // The master control is calibrated with +6 dB of nominal output gain.
     // With the limiter enabled, its final ceiling keeps this boost clip-safe.
@@ -1868,7 +1919,6 @@ void ClassicPlayerAudioProcessor::processDrumPads(juce::AudioBuffer<float>& outp
             for (int channel = 0; channel < channels; ++channel)
             {
                 const auto dry = state.audio.getSample(channel, position) * padVolume;
-                output.addSample(channel, sample, dry*drumGainScratch.getSample(0,sample));
                 drumMixScratch.addSample(channel,sample,dry);
             }
         state.position.store(position < state.audio.getNumSamples() ? position : -1,
@@ -1882,6 +1932,8 @@ void ClassicPlayerAudioProcessor::processDrumPads(juce::AudioBuffer<float>& outp
             for(int channel=0;channel<juce::jmin(2,output.getNumChannels());++channel)
                 peak=juce::jmax(peak,std::abs(drumMixScratch.getSample(channel,sample)
                     *drumGainScratch.getSample(layer+1,sample)));
+        for(int channel=0;channel<2;++channel)for(int sample=0;sample<output.getNumSamples();++sample)
+            layerMixBuffers[(size_t)layer].addSample(channel,sample,drumMixScratch.getSample(channel,sample)*drumGainScratch.getSample(layer+1,sample));
         drumPeaks[(size_t)layer].store(peak,std::memory_order_relaxed);
     }
 }
@@ -2154,11 +2206,19 @@ juce::String ClassicPlayerAudioProcessor::soundFontPath(int layer) const
 Sf2Engine::LayerConfig ClassicPlayerAudioProcessor::layerConfig(int layer) const
 {
     auto config = engine.getConfig(layer);
+    if(juce::isPositiveAndBelow(layer,Sf2Engine::layerCount))config.pan=realtimeLayerParameters[(size_t)layer].Pan->load()/100.f;
     // Shared SF2 bookkeeping has its own range; report the effective Moog ceiling.
     if (layerType(layer) == LayerType::analog) config.polyphony = AnalogSynthEngine::voicesPerLayer;
     return config;
 }
-void ClassicPlayerAudioProcessor::setLayerConfig(int layer, const Sf2Engine::LayerConfig& c) { engine.setConfig(layer, c); }
+void ClassicPlayerAudioProcessor::setLayerConfig(int layer, const Sf2Engine::LayerConfig& c) {
+    if(!juce::isPositiveAndBelow(layer,Sf2Engine::layerCount))return;
+    auto updated=c;updated.pan=std::isfinite(c.pan)?juce::jlimit(-1.f,1.f,c.pan):0.f;
+    updated.mixDestination=nullptr;updated.outputBus=juce::jlimit(0,8,c.outputBus);
+    engine.setConfig(layer,updated);
+    if(auto* p=parameters.getParameter("layer"+juce::String(layer+1)+"Pan"))
+        p->setValueNotifyingHost(p->convertTo0to1(updated.pan*100.f));
+}
 void ClassicPlayerAudioProcessor::setLayerReleaseControl(int layer, float release)
 {
     if (!juce::isPositiveAndBelow(layer, Sf2Engine::layerCount)) return;
@@ -2374,6 +2434,7 @@ void ClassicPlayerAudioProcessor::setLayerType(int layer, LayerType type)
 
     const juce::ScopedLock callbackLock(getCallbackLock());
     const auto previousType = layerType(layer);
+    if(previousType!=type)analogPresetIndices[(size_t)layer]=-1;
     if ((type == LayerType::hammond || type == LayerType::electricPiano) && previousType != type)
     {
         const auto id = "layer" + juce::String(layer + 1) + "ModulationEnabled";
@@ -2565,6 +2626,16 @@ void ClassicPlayerAudioProcessor::setAnalogSynthConfig(int layer,
     if (auto* parameter = parameters.getParameter(prefix + "Cutoff"))
         parameter->setValueNotifyingHost(parameter->convertTo0to1(updated.cutoff));
     analogLayerConfigs[(size_t) layer] = updated;
+    analogPresetIndices[(size_t)layer]=-1;
+    if(updated.browserCompatible)for(size_t i=0;i<AnalogBrowserPresets::bank.size();++i){
+        const auto factory=AnalogBrowserPresets::config(i,updated.routing);
+        if(factory.oscillator1Wave==updated.oscillator1Wave && factory.oscillator2Wave==updated.oscillator2Wave
+           && factory.oscillator3Wave==updated.oscillator3Wave && factory.oscillator1Level==updated.oscillator1Level
+           && factory.oscillator2Level==updated.oscillator2Level && factory.oscillator3Level==updated.oscillator3Level
+           && factory.oscillator1Semitones==updated.oscillator1Semitones && factory.oscillator2Semitones==updated.oscillator2Semitones
+           && factory.oscillator3Semitones==updated.oscillator3Semitones && factory.cutoff==updated.cutoff
+           && factory.resonance==updated.resonance && factory.lfoRateHz==updated.lfoRateHz){analogPresetIndices[(size_t)layer]=int(i);break;}}
+
 }
 
 void ClassicPlayerAudioProcessor::resetAnalogSynthVoices(int layer)
@@ -2682,6 +2753,7 @@ bool ClassicPlayerAudioProcessor::addLayer(LayerType type)
             dx7Engine.unload(count);
             analogSynthEngine.unload(count);
             hammondEngine.unload(count); electricPianoEngine.unload(count);
+            analogPresetIndices[(size_t)count]=-1;
             analogLayerConfigs[(size_t) count] = AnalogSynthEngine::Config{};
             hammondLayerConfigs[(size_t) count] = HammondEngine::Config{};
             electricPianoLayerConfigs[(size_t) count] = {};
@@ -2763,7 +2835,8 @@ bool ClassicPlayerAudioProcessor::removeLayer(int layer)
     if (layer >= count || count <= 0) return false;
     activeSplitLearn.store(-1);
     pendingSplitNote.store(-1);
-
+    for(auto& pending:pendingTimbreSteps)pending.store(0);
+    for(auto& pressed:timbreCCPressed)for(auto& direction:pressed)direction.store(false);
     const auto last = count - 1;
     // The internal slots below are compacted after removal. Apply the same
     // index shift to the independent visual order and keep inactive slots last.
@@ -2780,8 +2853,8 @@ bool ClassicPlayerAudioProcessor::removeLayer(int layer)
     }
     for (int position = visualPosition; position < Sf2Engine::layerCount; ++position)
         visualLayerOrder[(size_t) position].store(position, std::memory_order_relaxed);
-    static constexpr std::array<const char*, 35> parameterSuffixes {
-        "Gain", "PreGainDb", "Muted", "Off", "Attack", "Decay", "SustainLevel", "Release", "Cutoff", "EqLow", "EqMid", "EqHigh",
+    static constexpr std::array<const char*, 36> parameterSuffixes {
+        "Gain", "Pan", "PreGainDb", "Muted", "Off", "Attack", "Decay", "SustainLevel", "Release", "Cutoff", "EqLow", "EqMid", "EqHigh",
         "EqLowFrequency", "EqMidFrequency", "EqHighFrequency", "EqLowQ", "EqMidQ", "EqHighQ",
         "Reverb", "ReverbSize", "ReverbDamping",
         "ReverbWidth", "ReverbPreset", "Comp", "CompThreshold", "CompRatio", "CompAttack",
@@ -2812,6 +2885,7 @@ bool ClassicPlayerAudioProcessor::removeLayer(int layer)
         const auto sourceConfig = engine.getConfig(source);
         const auto sourceAnalogConfig = analogLayerConfigs[(size_t) source];
         const auto sourceHammondConfig = hammondLayerConfigs[(size_t)source];
+        const auto sourceAnalogPreset=analogPresetIndices[(size_t)source];
         const auto sourcePianoConfig = electricPianoLayerConfigs[(size_t)source];
         const auto sourceNordOrganConfig = nordOrganLayerConfigs[(size_t)source];
         const auto sourceSavedPath = savedPaths[(size_t) source];
@@ -2869,6 +2943,7 @@ bool ClassicPlayerAudioProcessor::removeLayer(int layer)
         hammondLayerConfigs[(size_t)destination] = restoredType == LayerType::hammond ? sourceHammondConfig : HammondEngine::Config{};
         hammondLayerConfigs[(size_t)destination].routing = sourceConfig;
         hammondLayerConfigs[(size_t)destination].learning = -1;
+        analogPresetIndices[(size_t)destination]=sourceAnalogPreset;
         electricPianoLayerConfigs[(size_t)destination] = sourcePianoConfig;
         electricPianoLayerConfigs[(size_t)destination].learning = -1;
         nordOrganLayerConfigs[(size_t)destination] = restoredType == LayerType::nordOrgan
@@ -2921,7 +2996,7 @@ bool ClassicPlayerAudioProcessor::removeLayer(int layer)
     hammondEngine.unload(last); electricPianoEngine.unload(last);
     nordOrganEngine.unload(last);
     auto disabled = engine.getConfig(last);
-    disabled.enabled = false;
+    disabled.enabled = false;disabled.pan=0;disabled.outputBus=0;disabled.mixDestination=nullptr;
     engine.setConfig(last, disabled);
     savedPaths[(size_t) last].clear();
     savedSf2Banks[(size_t) last] = 0;
@@ -3440,9 +3515,11 @@ void ClassicPlayerAudioProcessor::consumeMidiControlUpdates()
     const auto masterValue = pendingMasterValue.exchange(-1.0f);
     if (masterValue >= 0.0f)
         parameters.getParameter("master")->setValueNotifyingHost(masterValue);
-    static const std::array<const char*, 5> suffixes { "Gain", "Cutoff", "Reverb", "Comp", "Release" };
+    static const std::array<const char*, 8> suffixes { "Gain", "Cutoff", "Reverb", "Comp", "Release", "", "", "Pan" };
     for (int layer = 0; layer < Sf2Engine::layerCount; ++layer)
     {
+        const auto steps=pendingTimbreSteps[(size_t)layer].exchange(0);
+        if(steps!=0)stepLayerTimbre(layer,steps);
         const auto muteToggles = pendingLayerMuteToggles[(size_t) layer].exchange(0,
                                                                                    std::memory_order_acq_rel);
         const auto muteState = pendingLayerMuteStates[(size_t) layer].exchange(
@@ -3477,7 +3554,7 @@ void ClassicPlayerAudioProcessor::applyRealtimeMidiControlUpdates()
         parameter->setValue(value);
         parameters.getRawParameterValue(eqIds[(size_t) band])->store(parameter->convertFrom0to1(value));
     }
-    static const std::array<const char*, 5> suffixes { "Gain", "Cutoff", "Reverb", "Comp", "Release" };
+    static const std::array<const char*, 8> suffixes { "Gain", "Cutoff", "Reverb", "Comp", "Release", "", "", "Pan" };
     for (int layer = 0; layer < Sf2Engine::layerCount; ++layer)
     {
         const auto prefix = "layer" + juce::String(layer + 1);
@@ -3700,6 +3777,14 @@ void ClassicPlayerAudioProcessor::processMidiControlMessage(const juce::MidiMess
                 continue;
             }
 
+            if(target==int(LearnTarget::previousTimbre)||target==int(LearnTarget::nextTimbre)){
+                const int direction=target==int(LearnTarget::previousTimbre)?-1:1;
+                const bool high=controllerValue>=64;
+                const bool previous=timbreCCPressed[(size_t)layer][direction<0?0:1].exchange(high);
+                if(wasLearning)continue;
+                if(high&&!previous)pendingTimbreSteps[(size_t)layer].fetch_add(direction);
+                continue;
+            }
             pendingCCValues[(size_t) layer][(size_t) target].store(normalised,
                                                                       std::memory_order_relaxed);
             realtimeCCValues[(size_t) layer][(size_t) target].store(normalised,
@@ -4233,7 +4318,7 @@ void ClassicPlayerAudioProcessor::loadNordBundleProgram(const juce::File& folder
                         }
                     };
                     const auto& c = part.routing;
-                    set("Gain", c.gain * 100.0f); set("Attack", c.attack); set("Release", c.release);
+                    set("Pan", c.pan*100.f);set("Gain", c.gain * 100.0f); set("Attack", c.attack); set("Release", c.release);
                     set("Decay", c.decayMs); set("SustainLevel", c.sustainLevel); set("Cutoff", c.cutoff);
                     set("EqMidFrequency", c.eqMidFrequency);
                     set("Reverb", c.reverb); set("ReverbSize", c.reverbSize);
@@ -5230,7 +5315,7 @@ void ClassicPlayerAudioProcessor::resetToNewProgram()
     if (hadUiVirtualKeyboardVisible)
         state.setProperty("uiVirtualKeyboardVisible", uiVirtualKeyboardVisible, nullptr);
     state.setProperty("uiDisplaySpectrum", uiDisplaySpectrum, nullptr);
-    state.setProperty("stateVersion", 174, nullptr);
+    state.setProperty("stateVersion", 175, nullptr);
     state.setProperty("activeLayers", 0, nullptr);
     state.setProperty("masterLearnCC", savedMasterCC, nullptr);
     state.setProperty("masterLearnChannel", savedMasterChannel, nullptr);
@@ -5332,7 +5417,7 @@ juce::Result ClassicPlayerAudioProcessor::loadLayerPreset(int destinationLayer,
     const auto sourceZero = juce::String(sourceLayer);
     const auto destinationZero = juce::String(destinationLayer);
     const juce::StringArray oneBased {
-        "layerType", "dx7Layer", "dx7Patch", "sf2Layer", "sf2Bank", "sf2Program", "pianoTimbre", "pianoDecaySeconds",
+        "layerOutput", "analogPresetIndex", "layerType", "dx7Layer", "dx7Patch", "sf2Layer", "sf2Bank", "sf2Program", "pianoTimbre", "pianoDecaySeconds",
         "pianoSoftRelease", "pianoDynamicCompression", "pianoTimbreFloor", "pianoPedalResonance",
         "pianoDynamicsExponent", "pianoNaturalDecay", "pianoReferenceModel", "pianoLongRelease", "pianoStringRes",
         "nordTremoloMix", "nordTremoloRate", "nordFlangerMix", "nordFlangerRate",
@@ -5363,6 +5448,11 @@ juce::Result ClassicPlayerAudioProcessor::loadLayerPreset(int destinationLayer,
     };
     for (const auto& prefix : oneBased)
         copyProperty(prefix + sourceOne, prefix + destinationOne);
+    if(!sourceState.hasProperty("layerOutput"+sourceOne))destinationState.setProperty("layerOutput"+destinationOne,0,nullptr);
+    if(!sourceState.hasProperty("analogPresetIndex"+sourceOne))destinationState.setProperty("analogPresetIndex"+destinationOne,-1,nullptr);
+    bool sourceHasPan=false;
+    for(const auto& child:sourceState)if(child.getProperty("id").toString()=="layer"+sourceOne+"Pan")sourceHasPan=true;
+    if(!sourceHasPan)for(auto child:destinationState)if(child.getProperty("id").toString()=="layer"+destinationOne+"Pan")child.setProperty("value",0.f,nullptr);
     // Morph depths are stored as separate Wheel/Pressure/Pedal properties;
     // copying the unsuffixed names above cannot preserve a layer preset.
     const juce::StringArray morphDepthNames {
@@ -5399,6 +5489,10 @@ juce::Result ClassicPlayerAudioProcessor::loadLayerPreset(int destinationLayer,
     }
     for (int target = 0; target < learnTargetCount; ++target)
     {
+        if(target>=int(LearnTarget::pan)){
+            destinationState.setProperty("learn"+destinationZero+"_"+juce::String(target),-1,nullptr);
+            destinationState.setProperty("learnChannel"+destinationZero+"_"+juce::String(target),-1,nullptr);
+        }
         copyProperty("learn" + sourceZero + "_" + juce::String(target),
                      "learn" + destinationZero + "_" + juce::String(target));
         copyProperty("learnChannel" + sourceZero + "_" + juce::String(target),
@@ -5529,6 +5623,8 @@ void ClassicPlayerAudioProcessor::getStateInformation(juce::MemoryBlock& destina
         state.setProperty("visualLayer" + juce::String(position), visualLayerAt(position), nullptr);
     for (int i = 0; i < Sf2Engine::layerCount; ++i)
     {
+        state.setProperty("layerOutput"+juce::String(i+1),engine.getConfig(i).outputBus,nullptr);
+        state.setProperty("analogPresetIndex"+juce::String(i+1),analogPresetIndices[(size_t)i],nullptr);
         state.setProperty("layerType" + juce::String(i + 1),
                           layerTypes[(size_t) i].load(std::memory_order_relaxed), nullptr);
         state.setProperty("dx7Layer" + juce::String(i + 1), dx7Engine.path(i), nullptr);
@@ -6009,6 +6105,9 @@ void ClassicPlayerAudioProcessor::setStateInformation(const void* data, int size
             for (int i = 0; i < Sf2Engine::layerCount; ++i)
             {
                 const auto prefix = "layer" + juce::String(i + 1);
+                if(!findParameterState(prefix+"Pan").isValid())writeParameter(prefix+"Pan",0.f);
+                pendingTimbreSteps[(size_t)i].store(0);
+                for(auto& pressed:timbreCCPressed[(size_t)i])pressed.store(false);
                 const auto muteId = "layer" + juce::String(i + 1) + "Muted";
                 if (!findParameterState(muteId).isValid())
                 {
@@ -6352,6 +6451,10 @@ void ClassicPlayerAudioProcessor::setStateInformation(const void* data, int size
                 config.midiChannel = juce::jlimit(0, 16, static_cast<int>(
                     state.getProperty("midiChannel" + juce::String(i),
                         savedType == static_cast<int>(LayerType::drumPads) ? 10 : 0)));
+                config.outputBus=juce::jlimit(0,8,(int)state.getProperty("layerOutput"+juce::String(i+1),0));
+                analogPresetIndices[(size_t)i]=juce::jlimit(-1,31,(int)state.getProperty("analogPresetIndex"+juce::String(i+1),-1));
+                config.pan=realtimeLayerParameters[(size_t)i].Pan->load()/100.f;
+                config.mixDestination=nullptr;
                 config.lowNote = state.getProperty("low" + juce::String(i), 0);
                 config.highNote = state.getProperty("high" + juce::String(i), 127);
                 config.lowVelocity = juce::jlimit(1, 127, (int) state.getProperty(
@@ -6776,4 +6879,53 @@ void ClassicPlayerAudioProcessor::setElectricPianoConfig(int layer,const Electri
     const juce::ScopedLock lock(getCallbackLock());
     if(juce::isPositiveAndBelow(layer,Sf2Engine::layerCount)&&layerType(layer)==LayerType::electricPiano)
         electricPianoLayerConfigs[(size_t)layer]=ElectricPianoEngine::validated(c);
+}
+
+bool ClassicPlayerAudioProcessor::canStepLayerTimbre(int layer) const
+{
+    if(!juce::isPositiveAndBelow(layer,activeLayerCount()))return false;
+    switch(layerType(layer)){
+        case LayerType::electricPiano:case LayerType::analog:case LayerType::hammond:return true;
+        case LayerType::sf2:return engine.hasPresets(layer);
+        case LayerType::dx7:return dx7PatchCount(layer)>0;
+        default:return false;
+    }
+}
+juce::String ClassicPlayerAudioProcessor::currentLayerTimbreName(int layer) const
+{
+    switch(layerType(layer)){
+        case LayerType::electricPiano:return juce::String::fromUTF8(ElectricPianoEngine::presetName(electricPianoConfig(layer).preset));
+        case LayerType::analog:{const int i=analogPresetIndices[(size_t)layer];return i>=0&&i<32?juce::String(AnalogBrowserPresets::bank[(size_t)i].name):juce::String::fromUTF8("Personalizado");}
+        case LayerType::dx7:return dx7PatchName(layer);
+        case LayerType::hammond:{const int i=hammondConfig(layer).preset;const auto names=HammondEngine::presetNames();return juce::isPositiveAndBelow(i,names.size())?names[i]:juce::String::fromUTF8("Personalizado");}
+        case LayerType::sf2:return engine.getSelectedPresetName(layer);
+        default:break;
+    }
+    return {};
+}
+bool ClassicPlayerAudioProcessor::stepLayerTimbre(int layer,int direction)
+{
+    if(!canStepLayerTimbre(layer)||direction==0)return false;
+    const auto wrap=[direction](int i,int count){return LayerMix::stepIndex(i,direction,count);};
+    const auto sf2Presets=layerType(layer)==LayerType::sf2?layerPresets(layer):std::vector<Sf2Engine::Preset>{};
+    const juce::ScopedLock lock(getCallbackLock());
+    switch(layerType(layer)){
+        case LayerType::electricPiano:{auto c=electricPianoConfig(layer);ElectricPianoEngine::applyPreset(c,wrap(c.preset,7));setElectricPianoConfig(layer,c);break;}
+        case LayerType::sf2:{const auto& list=sf2Presets;int i=0;for(size_t k=0;k<list.size();++k)if(list[k].bank==layerPresetBank(layer)&&list[k].program==layerPresetProgram(layer)){i=int(k);break;}
+            engine.stopLayerSounds(layer);const auto& p=list[(size_t)wrap(i,int(list.size()))];selectLayerPreset(layer,p.bank,p.program);break;}
+        case LayerType::dx7:return selectDx7Patch(layer,wrap(dx7SelectedPatch(layer),dx7PatchCount(layer)));
+        case LayerType::analog:{const int i=wrap(analogPresetIndices[(size_t)layer],int(AnalogBrowserPresets::bank.size()));
+            resetAnalogSynthVoices(layer);setAnalogSynthConfig(layer,AnalogBrowserPresets::config((size_t)i,layerConfig(layer)));analogPresetIndices[(size_t)layer]=i;break;}
+        case LayerType::hammond:{const auto old=hammondConfig(layer);auto c=HammondEngine::preset(wrap(old.preset,HammondEngine::presetNames().size()));
+            c.cc=old.cc;c.channel=old.channel;setHammondConfig(layer,c);break;}
+        default:return false;
+    }
+    return true;
+}
+int ClassicPlayerAudioProcessor::availableLayerOutputs() const
+{
+    if(wrapperType==wrapperType_Standalone)return juce::jlimit(1,9,getMainBusNumOutputChannels()/2);
+    int count=1;
+    for(int bus=1;bus<getBusCount(false);++bus)if(getBus(false,bus)->isEnabled())count=bus+1;
+    return count;
 }

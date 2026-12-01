@@ -19,6 +19,9 @@ on:
       - Source/PluginProcessor.cpp
       - Source/PluginProcessor.h
       - Source/HammondRegressionTest.cpp
+      - Source/LayerMix.h
+      - Source/LayerMixRegressionTest.cpp
+      - Source/NativeStandaloneApp.cpp
       - Source/ElectricPiano/**
       - Source/ElectricPiano*.cpp
       - Source/ElectricPiano*.h
@@ -50,7 +53,7 @@ jobs:
 
       - name: Build standalone and VST3
         shell: pwsh
-        run: cmake --build build\windows-x64 --target ClassicPlayer_Standalone ClassicPlayer_VST3 ClassicPlayerVst3HostSmokeTest ClassicPlayerHammondTest ClassicPlayerElectricPianoTest ClassicPlayerElectricPianoIntegrationTest ClassicPlayerUpdateCheckerTest ClassicPlayerAudioRegressionTest ClassicPlayerEngineSmokeTest ClassicPlayerChordDetectorTest ClassicPlayerMasterMidiTest ClassicPlayerSampleEngineTest --config Release --parallel 2
+        run: cmake --build build\windows-x64 --target ClassicPlayer_Standalone ClassicPlayer_VST3 ClassicPlayerVst3HostSmokeTest ClassicPlayerHammondTest ClassicPlayerElectricPianoTest ClassicPlayerLayerMixTest ClassicPlayerElectricPianoIntegrationTest ClassicPlayerUpdateCheckerTest ClassicPlayerAudioRegressionTest ClassicPlayerEngineSmokeTest ClassicPlayerChordDetectorTest ClassicPlayerMasterMidiTest ClassicPlayerSampleEngineTest --config Release --parallel 2
 
       - name: Verify NPNO polyphony, sustain, lifetime and EQ
         shell: pwsh

@@ -184,7 +184,7 @@ void NordOrganEngine::handleMessage(Layer& layer, const Config& config,
     selected->percussionEnvelope = config.percussion > 0 ? 0.22f : 0.0f;
 }
 
-void NordOrganEngine::process(juce::AudioBuffer<float>& output, const juce::MidiBuffer& host,
+void NordOrganEngine::process(juce::AudioBuffer<float>& mainOutput, const juce::MidiBuffer& host,
                               std::array<Config, layerCount>& configs,
                               const std::array<juce::MidiBuffer, layerCount>* routed)
 {
@@ -193,6 +193,7 @@ void NordOrganEngine::process(juce::AudioBuffer<float>& output, const juce::Midi
     {
         auto& layer = layers[(size_t)index];
         const auto& config = configs[(size_t)index];
+        auto& output=config.routing.mixDestination ? *config.routing.mixDestination : mainOutput;
         if (!config.routing.enabled)
         {
             if (layer.enabled) unload(index);

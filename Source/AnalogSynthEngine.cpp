@@ -764,7 +764,7 @@ void AnalogSynthEngine::renderVoice(Voice& voice, const Config& config, float lf
     right += sample * (voice.patternPan < 0 ? 0.0f : 1.0f);
 }
 
-void AnalogSynthEngine::process(juce::AudioBuffer<float>& output, const juce::MidiBuffer& midi,
+void AnalogSynthEngine::process(juce::AudioBuffer<float>& mainOutput, const juce::MidiBuffer& midi,
                                 const std::array<Config, layerCount>& configs,
                                 const std::array<juce::MidiBuffer, layerCount>* routedMidi)
 {
@@ -920,6 +920,7 @@ void AnalogSynthEngine::process(juce::AudioBuffer<float>& output, const juce::Mi
     {
         auto& layer = layers[static_cast<size_t>(layerIndex)];
         const auto& config = configs[static_cast<size_t>(layerIndex)];
+        auto& output=config.routing.mixDestination ? *config.routing.mixDestination : mainOutput;
         if (!config.routing.enabled)
         {
             peaks[static_cast<size_t>(layerIndex)].store(0.0f, std::memory_order_relaxed);

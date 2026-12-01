@@ -679,7 +679,7 @@ void Dx7Engine::process(juce::AudioBuffer<float>& output, const juce::MidiBuffer
         }
 
         const juce::MidiBuffer empty;
-        render(index, layer, config, output, hostMidi,
+        render(index, layer, config, config.mixDestination ? *config.mixDestination : output, hostMidi,
                routedMidi != nullptr ? (*routedMidi)[(size_t) index] : empty);
     }
 }

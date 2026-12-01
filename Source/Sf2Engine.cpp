@@ -725,6 +725,7 @@ void Sf2Engine::process(juce::AudioBuffer<float>& output, const juce::MidiBuffer
 
     for (auto& layer : layers)
     {
+        auto& destination = layer.config.mixDestination ? *layer.config.mixDestination : output;
         if (!layer.config.enabled || layer.soundFontId < 0 || !layer.synth)
         {
             layer.peak.store(layer.peak.load(std::memory_order_relaxed) * 0.82f,
@@ -1088,12 +1089,12 @@ void Sf2Engine::process(juce::AudioBuffer<float>& output, const juce::MidiBuffer
             const auto gain = layer.gain.getNextValue();
             const auto left = scratch.getSample(0, sample) * gain * leftPan;
             renderedPeak = juce::jmax(renderedPeak, std::abs(left));
-            output.addSample(0, sample, left);
+            destination.addSample(0, sample, left);
             if (output.getNumChannels() > 1)
             {
                 const auto right = scratch.getSample(1, sample) * gain * rightPan;
                 renderedPeak = juce::jmax(renderedPeak, std::abs(right));
-                output.addSample(1, sample, right);
+                destination.addSample(1, sample, right);
             }
         }
         const auto previousPeak = layer.peak.load(std::memory_order_relaxed) * 0.82f;
@@ -1189,6 +1190,27 @@ std::vector<Sf2Engine::Preset> Sf2Engine::getPresets(int index) const
         result.push_back({ juce::String::fromUTF8(fluid_preset_get_name(preset)),
                            fluid_preset_get_banknum(preset), fluid_preset_get_num(preset) });
     return result;
+}
+
+bool Sf2Engine::hasPresets(int index) const
+{
+    const juce::ScopedLock guard(lock);
+    if(!juce::isPositiveAndBelow(index,layerCount))return false;
+    const auto& layer=layers[(size_t)index];
+    if(!layer.synth || layer.soundFontId<0)return false;
+    auto* font=fluid_synth_get_sfont_by_id(layer.synth.get(),layer.soundFontId);
+    if(!font)return false;
+    fluid_sfont_iteration_start(font);
+    return fluid_sfont_iteration_next(font)!=nullptr;
+}
+juce::String Sf2Engine::getSelectedPresetName(int index) const
+{
+    const juce::ScopedLock guard(lock);
+    if(!juce::isPositiveAndBelow(index,layerCount))return {};
+    const auto& layer=layers[(size_t)index];
+    if(!layer.synth || layer.soundFontId<0)return {};
+    auto* preset=fluid_synth_get_channel_preset(layer.synth.get(),0);
+    return preset?juce::String::fromUTF8(fluid_preset_get_name(preset)):juce::String{};
 }
 
 int Sf2Engine::getSelectedBank(int index) const

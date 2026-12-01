@@ -3,6 +3,7 @@
 #include "Sf2Engine.h"
 #include "LayerEffects.h"
 #include "ElectricPiano/ElectricPiano.h"
+#include "ElectricPiano/Presets.h"
 
 class ElectricPianoEngine
 {
@@ -10,12 +11,15 @@ public:
     static constexpr int layerCount = Sf2Engine::layerCount;
     struct Config {
         Sf2Engine::LayerConfig routing;
-        // Volume, release multiplier, brightness, bark and rotary (off/slow/fast).
-        std::array<float,5> controls { .75f, .5f, .65f, 0.f, 0.f };
-        std::array<int,5> cc {-1,-1,-1,-1,-1}, channel {};
+        // Normalised volume, release, brightness, bark, pan rate (0.5..12 Hz), depth.
+        ep::Controls controls = ep::factoryPresets[0];
+        int preset = 0;
+        std::array<int,6> cc {-1,-1,-1,-1,-1,-1}, channel {};
         int learning = -1;
     };
     static Config validated(Config);
+    static void applyPreset(Config&, int);
+    static const char* presetName(int);
     static juce::ValueTree save(const Config&, int layer);
     static Config restore(const juce::ValueTree&);
     void prepare(double rate, int block);
@@ -32,8 +36,6 @@ private:
         std::array<float,16> volume {}, expression {};
         std::array<juce::SmoothedValue<float>,16> channelGain;
         juce::SmoothedValue<float> gain, pan, level, brightness, drive, depth, speed;
-        std::vector<float> delay;
-        int position=0;
         double phase=0;
         std::array<float,2> lowpass {}, compressor {};
         float tone=0;

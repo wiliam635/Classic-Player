@@ -417,6 +417,10 @@ void drawCategoryArtwork(juce::Graphics& g, juce::Rectangle<int> bounds,
         g.fillPath(bell);
         g.fillEllipse(centre.x - 4.0f, centre.y + 11.0f, 8.0f, 8.0f);
     }
+    else if (key.contains("rhodes"))
+    {
+        drawClassicElectricPiano(g, area.reduced(3), true);
+    }
     else
     {
         juce::Path wave;
@@ -611,6 +615,28 @@ static constexpr UiTranslation uiTranslations[] {
     { "MODULATION DO TECLADO: OFF", "KEYBOARD MODULATION: OFF", "MODULACIÓN DEL TECLADO: OFF" },
     { "EXPORTAR PRESET", "EXPORT PRESET", "EXPORTAR PRESET" },
     { "IMPORTAR PRESET", "IMPORT PRESET", "IMPORTAR PRESET" },
+    { "Pan da layer - duplo clique: centro", "Layer pan - double click: centre", "Pan de la capa - doble clic: centro" },
+    { "Principal", "Main", "Principal" },
+    { "Saída", "Output", "Salida" },
+    { "Saída da layer", "Layer output", "Salida de la capa" },
+    { "Sem saída extra ativa; usando a principal", "No extra output active; using main", "Sin salida adicional activa; usando principal" },
+    { "Este tipo não possui lista de timbres", "This type has no sound list", "Este tipo no tiene lista de sonidos" },
+    { "Timbre anterior - botão direito: MIDI Learn", "Previous sound - right click: MIDI Learn", "Sonido anterior - clic derecho: MIDI Learn" },
+    { "Próximo timbre - botão direito: MIDI Learn", "Next sound - right click: MIDI Learn", "Sonido siguiente - clic derecho: MIDI Learn" },
+    { "Clássico", "Classic", "Clásico" },
+    { "Brilhante", "Bright", "Brillante" },
+    { "Suave", "Soft", "Suave" },
+    { "Estúdio", "Studio", "Estudio" },
+    { "Personalizado", "Custom", "Personalizado" },
+    { "TIMBRE", "TIMBRE", "TIMBRE" },
+    { "BARK", "BARK", "BARK" },
+    { "Suitcase", "Suitcase", "Suitcase" },
+    { "Vari-Pan", "Vari-Pan", "Vari-Pan" },
+    { "VARI-PAN RATE", "VARI-PAN RATE", "VARI-PAN RATE" },
+    { "VARI-PAN DEPTH", "VARI-PAN DEPTH", "VARI-PAN DEPTH" },
+    { "PIANO ELÉTRICO - TIMBRE - BARK - VARI-PAN", "ELECTRIC PIANO - TIMBRE - BARK - VARI-PAN", "PIANO ELÉCTRICO - TIMBRE - BARK - VARI-PAN" },
+    { "Botão direito: MIDI Learn", "Right click: MIDI Learn", "Clic derecho: MIDI Learn" },
+    { "Remover MIDI Learn", "Remove MIDI Learn", "Eliminar MIDI Learn" },
     { "Exportar Preset", "Export Preset", "Exportar Preset" },
     { "ESCOLHA UM PRESET", "CHOOSE A PRESET", "ELIGE UN PRESET" },
     { "Exporta um arquivo .ckprogram que pode ser importado em outro Classic Player.",
@@ -7444,6 +7470,19 @@ ClassicPlayerAudioProcessorEditor::LayerStrip::LayerStrip(
     gain.setColour(juce::Slider::thumbColourId, juce::Colour(0xffd8dde0));
     addAndMakeVisible(gain);
     const auto parameterPrefix = "layer" + juce::String(index + 1);
+    layerPan.setSliderStyle(juce::Slider::LinearHorizontal);
+    layerPan.setTextBoxStyle(juce::Slider::TextBoxRight,false,42,18);
+    layerPan.setDoubleClickReturnValue(true,0);
+    layerPan.setTextValueSuffix(" PAN");
+    layerPan.setTooltip(localizedUiText("Pan da layer - duplo clique: centro",activeUiLanguage.load()));
+    addAndMakeVisible(layerPan);
+    panAttachment=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.parameters,parameterPrefix+"Pan",layerPan);
+    previousTimbre.onClick=[this]{processor.stepLayerTimbre(index,-1);refresh();};
+    nextTimbre.onClick=[this]{processor.stepLayerTimbre(index,1);refresh();};
+    addAndMakeVisible(previousTimbre);addAndMakeVisible(nextTimbre);
+    for(int bus=0;bus<9;++bus)layerOutput.addItem(bus==0?localizedUiText("Principal",activeUiLanguage.load()):localizedUiText("Saída",activeUiLanguage.load())+" "+juce::String(bus+1),bus+1);
+    layerOutput.onChange=[this]{auto c=processor.layerConfig(index);c.outputBus=layerOutput.getSelectedId()-1;processor.setLayerConfig(index,c);};
+    addAndMakeVisible(layerOutput);
     gainAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
         processor.parameters, "layer" + juce::String(index + 1) + "Gain", gain);
 
@@ -7569,6 +7608,15 @@ ClassicPlayerAudioProcessorEditor::LayerStrip::LayerStrip(
                 },
                 [this, t] { return processor.isMidiLearning(index, t); }));
         };
+        panLearn.onClick=[this]{processor.beginMidiLearn(index,Target::pan);};
+        panLearn.onClearMapping=[this]{processor.clearMidiLearn(index,Target::pan);};
+        previousTimbreLearn.onClick=[this]{processor.beginMidiLearn(index,Target::previousTimbre);};
+        previousTimbreLearn.onClearMapping=[this]{processor.clearMidiLearn(index,Target::previousTimbre);};
+        nextTimbreLearn.onClick=[this]{processor.beginMidiLearn(index,Target::nextTimbre);};
+        nextTimbreLearn.onClearMapping=[this]{processor.clearMidiLearn(index,Target::nextTimbre);};
+        makeRightClick(layerPan,panLearn,Target::pan);
+        makeRightClick(previousTimbre,previousTimbreLearn,Target::previousTimbre);
+        makeRightClick(nextTimbre,nextTimbreLearn,Target::nextTimbre);
         makeRightClick(gain, volumeLearn, Target::volume);
         makeRightClick(cutoff, cutoffLearn, Target::cutoff);
         makeRightClick(reverb, reverbLearn, Target::reverb);
@@ -9385,6 +9433,11 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::resized()
         categoryArtworkBounds = area.removeFromTop(60).reduced(1, 0);
         area.removeFromTop(5);
     }
+    auto navigation=area.removeFromTop(20);
+    previousTimbre.setBounds(navigation.removeFromLeft(navigation.getWidth()/2).reduced(1,0));
+    nextTimbre.setBounds(navigation.reduced(1,0));
+    layerPan.setBounds(area.removeFromTop(24));
+    layerOutput.setBounds(area.removeFromTop(22));
     auto summaryRow = area.removeFromTop(32);
     sourceSummary.setBounds(summaryRow.reduced(2, 0));
     area.removeFromTop(4);
@@ -10216,6 +10269,17 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::updateMeter()
     // while this strip is hidden (Live Set view, another tab). They resync on
     // the first tick after it becomes visible again.
     if (!isShowing()) return;
+    const auto currentName=processor.currentLayerTimbreName(index);
+    if(currentName.isNotEmpty())sourceSummary.setText(localizedUiText(currentName,activeUiLanguage.load()),juce::dontSendNotification);
+    const bool canStep=processor.canStepLayerTimbre(index);
+    previousTimbre.setEnabled(canStep);nextTimbre.setEnabled(canStep);
+    previousTimbre.setTooltip(localizedUiText(canStep?"Timbre anterior - botão direito: MIDI Learn":"Este tipo não possui lista de timbres",activeUiLanguage.load()));
+    nextTimbre.setTooltip(localizedUiText(canStep?"Próximo timbre - botão direito: MIDI Learn":"Este tipo não possui lista de timbres",activeUiLanguage.load()));
+    const int outputs=processor.availableLayerOutputs();
+    layerOutput.setEnabled(outputs>1);
+    layerOutput.setTooltip(localizedUiText(outputs>1?"Saída da layer":"Sem saída extra ativa; usando a principal",activeUiLanguage.load()));
+    layerOutput.setSelectedId(processor.layerConfig(index).outputBus+1,juce::dontSendNotification);
+    for(int bus=1;bus<9;++bus)layerOutput.setItemEnabled(bus+1,bus<outputs);
     {
         using Target = ClassicPlayerAudioProcessor::LearnTarget;
         const auto offCC = processor.midiLearnCC(index, Target::off);
@@ -13906,7 +13970,7 @@ std::unique_ptr<juce::Component> createElectricPianoEditorContent(ClassicPlayerA
     public:
         Content()
         {
-            heading.setText(juce::String::fromUTF8("PIANO ELÉTRICO · TIMBRE · BARK · LESLIE"),
+            heading.setText(localizedUiText("PIANO ELÉTRICO - TIMBRE - BARK - VARI-PAN",activeUiLanguage.load()),
                             juce::dontSendNotification);
             heading.setJustificationType(juce::Justification::centred);
             heading.setColour(juce::Label::textColourId,juce::Colour(text));
@@ -13945,8 +14009,7 @@ std::unique_ptr<juce::Component> createElectricPianoEditorContent(ClassicPlayerA
         juce::Label heading;
     };
     auto content=std::make_unique<Content>();
-    content->add(new ElectricPianoEditorPanel(processor,index),300);
-    content->add(new EngineProgramSavePanel(processor,index,"Classic Rhodes"),25);
+    content->add(new ElectricPianoEditorPanel(processor,index,[](const juce::String& key){return localizedUiText(key,activeUiLanguage.load());}),340);
     content->add(new LayerPresetFilePanel(std::move(saveLayerCallback),
                                           std::move(loadLayerCallback)),25);
     content->add(new LayerRoutingEditorPanel(processor,index),156);

@@ -373,6 +373,11 @@ private:
         juce::ComboBox categoryBox;
         juce::ComboBox libraryBox;
         juce::ComboBox presetBox;
+        juce::Slider layerPan;
+        juce::TextButton previousTimbre { juce::String::fromUTF8("◀") }, nextTimbre { juce::String::fromUTF8("▶") };
+        MidiLearnButton panLearn, previousTimbreLearn, nextTimbreLearn;
+        juce::ComboBox layerOutput;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> panAttachment;
         juce::Slider gain;
         juce::Slider attack;
         juce::Slider release;

@@ -36,12 +36,12 @@ jobs:
             cmake --preset '${{ matrix.preset }}' ${{ matrix.flags }}
           fi
       - name: Compile actual engines and processor
-        run: cmake --build build/${{ matrix.preset }} --config Release --target ClassicPlayerMasterMidiTest ClassicPlayerAudioRegressionTest ClassicPlayerHammondTest ClassicPlayerElectricPianoTest ClassicPlayerElectricPianoIntegrationTest --parallel 2
+        run: cmake --build build/${{ matrix.preset }} --config Release --target ClassicPlayerMasterMidiTest ClassicPlayerAudioRegressionTest ClassicPlayerHammondTest ClassicPlayerElectricPianoTest ClassicPlayerLayerMixTest ClassicPlayerElectricPianoIntegrationTest --parallel 2
       - name: Run audio and state regressions
         shell: bash
         run: |
           set -o pipefail
-          ctest --test-dir build/${{ matrix.preset }} -C Release -R "^(audio-regression|master-midi|legacy-restore|liveset-swap|electric-piano|electric-piano-integration)$" --output-on-failure 2>&1 | tee ctest.log || {
+          ctest --test-dir build/${{ matrix.preset }} -C Release -R "^(audio-regression|master-midi|legacy-restore|liveset-swap|electric-piano.*)$" --output-on-failure 2>&1 | tee ctest.log || {
             grep -E "\*\*\*|FAIL|Fail|fail|what\(\)|Assert" ctest.log | head -9 | sed 's/^/::error::/'
             exit 1
           }

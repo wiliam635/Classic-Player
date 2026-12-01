@@ -1,5 +1,6 @@
 #include "ElectricPianoEngine.h"
 #include "ElectricPiano/OutputStage.h"
+#include "LayerMix.h"
 #include <cmath>
 
 namespace { constexpr double pi=3.14159265358979323846; }
@@ -10,28 +11,35 @@ ElectricPianoEngine::Config ElectricPianoEngine::validated(Config c)
         if(c.cc[i]<0||c.cc[i]>=120||c.cc[i]==64)c.cc[i]=-1;
         c.channel[i]=juce::jlimit(0,16,c.channel[i]);
     }
-    c.learning=juce::jlimit(-1,4,c.learning);return c;
+    c.learning=juce::jlimit(-1,5,c.learning);c.preset=juce::jlimit(-1,6,c.preset);
+    if(c.preset>=0&&c.controls!=ep::factoryPresets[(size_t)c.preset])c.preset=-1;return c;
 }
 juce::ValueTree ElectricPianoEngine::save(const Config& source,int layer)
 {
     const auto c=validated(source);juce::ValueTree t("ElectricPiano");t.setProperty("layer",layer,nullptr);
-    for(int i=0;i<5;++i){t.setProperty("control"+juce::String(i),c.controls[(size_t)i],nullptr);
+    t.setProperty("version",2,nullptr);t.setProperty("preset",c.preset,nullptr);
+    for(int i=0;i<6;++i){t.setProperty("control"+juce::String(i),c.controls[(size_t)i],nullptr);
         t.setProperty("cc"+juce::String(i),c.cc[(size_t)i],nullptr);
         t.setProperty("channel"+juce::String(i),c.channel[(size_t)i],nullptr);}
     return t;
 }
 ElectricPianoEngine::Config ElectricPianoEngine::restore(const juce::ValueTree& t)
 {
-    Config c;for(int i=0;i<5;++i){c.controls[(size_t)i]=t.getProperty("control"+juce::String(i),c.controls[(size_t)i]);
+    Config c;
+    const bool modern=int(t.getProperty("version",1))>=2;
+    c.preset=t.getProperty("preset",-1);
+    for(int i=0;i<(modern?6:4);++i){
+        c.controls[(size_t)i]=t.getProperty("control"+juce::String(i),c.controls[(size_t)i]);
         c.cc[(size_t)i]=t.getProperty("cc"+juce::String(i),-1);
         c.channel[(size_t)i]=t.getProperty("channel"+juce::String(i),0);}
+
     return validated(c);
 }
 void ElectricPianoEngine::prepare(double rate,int block)
 {
     sampleRate=juce::jlimit(32000.,192000.,rate);scratch.setSize(2,std::max(1,block));faders.setSize(2,std::max(1,block));
     for(int i=0;i<layerCount;++i){auto& l=layers[(size_t)i];l.piano.prepare(sampleRate);
-        l.delay.assign(size_t(sampleRate*.02)+4,0);l.effects.prepare(sampleRate);l.reverb.setSampleRate(sampleRate);unload(i);}
+        l.effects.prepare(sampleRate);l.reverb.setSampleRate(sampleRate);unload(i);}
 }
 void ElectricPianoEngine::unload(int i)
 {
@@ -39,8 +47,8 @@ void ElectricPianoEngine::unload(int i)
     l.volume.fill(1);l.expression.fill(1);
     for(auto& g:l.channelGain){g.reset(sampleRate,.02);g.setCurrentAndTargetValue(1);}
     for(auto* g:{&l.gain,&l.pan,&l.level,&l.brightness,&l.drive,&l.depth}){g->reset(sampleRate,.02);g->setCurrentAndTargetValue(0);}
-    l.speed.reset(sampleRate,1.2);l.speed.setCurrentAndTargetValue(.7f);
-    std::fill(l.delay.begin(),l.delay.end(),0);l.position=0;l.phase=0;l.tone=0;l.lowpass={};l.compressor={};
+    l.speed.reset(sampleRate,.02);l.speed.setCurrentAndTargetValue(3.f);
+    l.phase=0;l.tone=0;l.lowpass={};l.compressor={};
     l.eq.reset();l.effects.reset();l.reverb.reset();l.enabled=false;l.tailPending=false;l.quietSamples=0;peaks[(size_t)i].store(0);
 }
 void ElectricPianoEngine::stopAllSounds(){for(int i=0;i<layerCount;++i)unload(i);}
@@ -56,14 +64,11 @@ void ElectricPianoEngine::message(int i,const juce::MidiMessage& m,Config& c)
         if(cc==121){l.piano.sustain(false,ch);l.volume[(size_t)ch]=l.expression[(size_t)ch]=1;return;}
         if(cc>=120)return;
         if(cc==11&&(c.routing.nordMorph.volume.pedal!=0||c.routing.nordMorph.cutoff.pedal!=0))return;
-        if(cc==1){if(!c.routing.modulationEnabled)return;
-            c.controls[4]=v>=64?1.f:.5f;
-            if(c.learning==4){c.cc[4]=1;c.channel[4]=ch+1;c.learning=-1;}return;}
-        if(c.learning>=0){for(size_t k=0;k<5;++k)if(c.cc[k]==cc&&c.channel[k]==ch+1)c.cc[k]=-1;
+        if(c.learning>=0){for(size_t k=0;k<6;++k)if(c.cc[k]==cc&&c.channel[k]==ch+1)c.cc[k]=-1;
             c.cc[(size_t)c.learning]=cc;c.channel[(size_t)c.learning]=ch+1;c.learning=-1;}
-        bool mapped=false;for(size_t k=0;k<5;++k)if(c.cc[k]==cc&&(c.channel[k]==0||c.channel[k]==ch+1)){
-            c.controls[k]=v/127.f;mapped=true;}
-        if(!mapped){if(cc==7&&!c.routing.ignoreChannelVolumeCC7)l.volume[(size_t)ch]=v/127.f;if(cc==11&&!c.routing.ignoreChannelVolumeCC11)l.expression[(size_t)ch]=v/127.f;}
+        bool mapped=false;for(size_t k=0;k<6;++k)if(c.cc[k]==cc&&(c.channel[k]==0||c.channel[k]==ch+1)){
+            c.controls[k]=v/127.f;c.preset=-1;mapped=true;}
+        if(!mapped){if(cc==1&&c.routing.modulationEnabled){c.controls[5]=v/127.f;c.preset=-1;}if(cc==7&&!c.routing.ignoreChannelVolumeCC7)l.volume[(size_t)ch]=v/127.f;if(cc==11&&!c.routing.ignoreChannelVolumeCC11)l.expression[(size_t)ch]=v/127.f;}
         return;
     }
     if(!m.isNoteOnOrOff())return;
@@ -81,11 +86,12 @@ void ElectricPianoEngine::message(int i,const juce::MidiMessage& m,Config& c)
     }
     l.piano.noteOn(n,velocity*c.routing.nordSplit.gain(note),ch);
 }
-void ElectricPianoEngine::process(juce::AudioBuffer<float>& out,const juce::MidiBuffer& host,
+void ElectricPianoEngine::process(juce::AudioBuffer<float>& mainOutput,const juce::MidiBuffer& host,
     std::array<Config,layerCount>& configs,const std::array<juce::MidiBuffer,layerCount>* routed)
 {
     juce::ScopedNoDenormals noDenormals;
     for(int i=0;i<layerCount;++i){auto& c=configs[(size_t)i];auto& l=layers[(size_t)i];
+        auto& out=c.routing.mixDestination ? *c.routing.mixDestination : mainOutput;
         if(!c.routing.enabled){if(l.enabled)unload(i);continue;}l.enabled=true;
         const juce::MidiBuffer empty;const auto& local=routed?(*routed)[(size_t)i]:empty;
         auto hi=host.cbegin(),li=local.cbegin();
@@ -93,7 +99,7 @@ void ElectricPianoEngine::process(juce::AudioBuffer<float>& out,const juce::Midi
         const auto targets=[&]{l.piano.setRelease(std::pow(4.,2*c.controls[1]-1)*std::max(.1,layerReleaseSeconds(c.routing.release)/.2));
             l.gain.setTargetValue(c.routing.gain);l.pan.setTargetValue(c.routing.pan);
             l.level.setTargetValue(c.controls[0]);l.brightness.setTargetValue(c.controls[2]);l.drive.setTargetValue(c.controls[3]);
-            l.depth.setTargetValue(c.controls[4]>.1f?1.f:0.f);l.speed.setTargetValue(c.controls[4]>.75f?6.f:.7f);
+            l.depth.setTargetValue(c.controls[5]);l.speed.setTargetValue(.5f+11.5f*c.controls[4]);
             for(size_t ch=0;ch<16;++ch)l.channelGain[ch].setTargetValue(l.volume[ch]*l.expression[ch]);};
         targets();
         if(!l.tailPending&&l.piano.activeVoices()==0&&host.isEmpty()&&local.isEmpty()){
@@ -115,15 +121,11 @@ void ElectricPianoEngine::process(juce::AudioBuffer<float>& out,const juce::Midi
                 const float brightness=l.brightness.getNextValue();
                 const float coefficient=1.f-float(std::exp(-2*pi*(500*std::pow(30.f,brightness))/sampleRate));
                 l.tone+=coefficient*(x-l.tone);x=l.tone;
-                // Original rotary: interpolated Doppler delay and opposed stereo amplitude.
+                // Opposed sine gains preserve the mono sum exactly; smoothing prevents clicks.
                 const float depth=l.depth.getNextValue();l.phase+=l.speed.getNextValue()/sampleRate;l.phase-=std::floor(l.phase);
-                l.delay[(size_t)l.position]=x;
-                for(int ch=0;ch<2;++ch){const double mod=std::sin(2*pi*l.phase+ch*pi);
-                    const double delay=sampleRate*(.006+.0006*mod);const int whole=int(delay),size=int(l.delay.size());
-                    const int a=(l.position-whole+size)%size,b=(a+size-1)%size;
-                    const float wet=(l.delay[(size_t)a]+float(delay-whole)*(l.delay[(size_t)b]-l.delay[(size_t)a]))*float(1+.22*mod);
-                    scratch.setSample(ch,s,x+depth*(wet-x));}
-                l.position=(l.position+1)%int(l.delay.size());
+                const auto stereo=LayerMix::autoPan(x,l.phase,depth);
+                scratch.setSample(0,s,stereo[0]);
+                scratch.setSample(1,s,stereo[1]);
             }
             auto fx=c.routing.nordFx;if(fx.chorusMix<=0){fx.chorusMix=c.routing.sf2Chorus;fx.chorusRate=c.routing.sf2ChorusRate;fx.chorusDepth=c.routing.sf2ChorusDepth;}
             // AudioBuffer view restricts effects to the actual final chunk without allocating.
@@ -153,4 +155,13 @@ void ElectricPianoEngine::process(juce::AudioBuffer<float>& out,const juce::Midi
         updateLayerEffectTail(l.tailPending,l.quietSamples,l.piano.activeVoices()>0,effectPeak,out.getNumSamples(),sampleRate);
         peaks[(size_t)i].store(peak,std::memory_order_relaxed);
     }
+}
+
+const char* ElectricPianoEngine::presetName(int i)
+{
+    return i>=0&&i<7?ep::factoryPresetNames[(size_t)i]:"Personalizado";
+}
+void ElectricPianoEngine::applyPreset(Config& c,int i)
+{
+    c.preset=juce::jlimit(0,6,i);c.controls=ep::factoryPresets[(size_t)c.preset];
 }

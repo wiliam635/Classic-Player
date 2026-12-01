@@ -6,6 +6,7 @@
 #include <cmath>
 
 struct ContinuousPadRegressionAccess {
+    static void cc(ClassicPlayerAudioProcessor& p,int number,int value){p.processMidiControlMessage(juce::MidiMessage::controllerEvent(1,number,value));p.consumeMidiControlUpdates();}
     static void activateForTest(ClassicPlayerAudioProcessor& p){p.activated.store(true);}
 };
 static void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
@@ -17,11 +18,29 @@ int main(){juce::ScopedJuceInitialiser_GUI init;try{
     check(root.createDirectory().wasOk(),"storage");
     auto processor=std::make_unique<ClassicPlayerAudioProcessor>(root.getChildFile("data"));
     processor->setLayerType(0,Type::electricPiano);
-    auto c=processor->electricPianoConfig(0);c.controls={.8f,.6f,.7f,.2f,.5f};c.cc[2]=74;c.channel[2]=2;
+    check(processor->electricPianoConfig(0).controls[1]==0,"new release default");
+    juce::ValueTree oldPiano("ElectricPiano");oldPiano.setProperty("control1",.63f,nullptr);
+    oldPiano.setProperty("control4",1.f,nullptr);oldPiano.setProperty("cc4",1,nullptr);
+    const auto migrated=ElectricPianoEngine::restore(oldPiano);
+    check(std::abs(migrated.controls[1]-.63f)<1e-6&&migrated.controls[5]==0&&migrated.cc[4]==-1,"old piano migration");
+    for(int preset=0;preset<7;++preset){ElectricPianoEngine::Config factory;factory.cc[5]=76;
+        ElectricPianoEngine::applyPreset(factory,preset);const auto restored=ElectricPianoEngine::restore(ElectricPianoEngine::save(factory,0));
+        check(restored.controls==factory.controls&&restored.preset==preset&&restored.cc[5]==76,"factory preset restore");}
+    auto c=processor->electricPianoConfig(0);c.controls={.8f,.6f,.7f,.2f,.5f,0.f};c.cc[2]=74;c.channel[2]=2;
     processor->setElectricPianoConfig(0,c);
+    auto layerRouting=processor->layerConfig(0);layerRouting.pan=-.35f;layerRouting.outputBus=3;processor->setLayerConfig(0,layerRouting);
+    using Target=ClassicPlayerAudioProcessor::LearnTarget;
+    processor->beginMidiLearn(0,Target::pan);ContinuousPadRegressionAccess::cc(*processor,20,64);
+    processor->beginMidiLearn(0,Target::previousTimbre);ContinuousPadRegressionAccess::cc(*processor,21,0);
+    processor->beginMidiLearn(0,Target::nextTimbre);ContinuousPadRegressionAccess::cc(*processor,22,0);
+    ContinuousPadRegressionAccess::cc(*processor,20,0);check(processor->layerConfig(0).pan==-1,"MIDI pan left");
+    ContinuousPadRegressionAccess::cc(*processor,20,127);check(processor->layerConfig(0).pan==1,"MIDI pan right");
+    processor->setLayerConfig(0,layerRouting);
     juce::MemoryBlock state;processor->getStateInformation(state);
     processor->setLayerType(0,Type::sf2);processor->setStateInformation(state.getData(),int(state.getSize()));
     check(processor->layerType(0)==Type::electricPiano,"type restore");
+    check(std::abs(processor->layerConfig(0).pan+.35f)<1e-5&&processor->layerConfig(0).outputBus==3,"pan/output restore");
+    check(processor->midiLearnCC(0,Target::pan)==20&&processor->midiLearnCC(0,Target::previousTimbre)==21&&processor->midiLearnCC(0,Target::nextTimbre)==22,"new learn targets restore");
     check(processor->electricPianoConfig(0).controls==c.controls&&processor->electricPianoConfig(0).cc==c.cc,"controls/learn restore");
     juce::File first,second;
     check(processor->saveProgram("Rhodes A",first).wasOk(),"save A");
@@ -47,20 +66,25 @@ int main(){juce::ScopedJuceInitialiser_GUI init;try{
     check(ElectricPianoEngine::restore(restoredTree.getChildWithName("ElectricPiano")).controls==processor->electricPianoConfig(0).controls,"backup voicing");
     // Removing an earlier layer must move engine settings with its source.
     const int added=processor->activeLayerCount();check(processor->addLayer(Type::electricPiano),"add layer");
-    processor->setElectricPianoConfig(added,c);check(processor->removeLayer(0),"remove layer");
+    processor->setElectricPianoConfig(added,c);processor->setLayerConfig(added,layerRouting);check(processor->removeLayer(0),"remove layer");
     check(processor->layerType(added-1)==Type::electricPiano&&processor->electricPianoConfig(added-1).controls==c.controls,"move layer");
+    check(std::abs(processor->layerConfig(added-1).pan+.35f)<1e-5&&processor->layerConfig(added-1).outputBus==3,"remove pan/output move");
     processor->setStateInformation(state.getData(),int(state.getSize()));
     juce::File layerPreset;
     check(processor->saveLayerPreset(0,root.getChildFile("rhodes.cklayer"),layerPreset).wasOk(),"save layer preset");
     processor->setLayerType(2,Type::electricPiano);check(processor->loadLayerPreset(2,layerPreset).wasOk(),"load preset in another layer");
     check(processor->layerType(2)==Type::electricPiano&&processor->electricPianoConfig(2).controls==processor->electricPianoConfig(0).controls,"preset controls/remap");
+    check(std::abs(processor->layerConfig(2).pan-processor->layerConfig(0).pan)<1e-5&&processor->layerConfig(2).outputBus==3,"layer preset pan/output remap");
+    check(processor->midiLearnCC(2,Target::nextTimbre)==22,"layer preset navigation learn");
     check(processor->electricPianoConfig(2).cc==processor->electricPianoConfig(0).cc,"preset CC remap");
     processor->setStateInformation(state.getData(),int(state.getSize()));
     // Old performances have no ElectricPiano child and retain their old source.
     auto legacy=juce::ValueTree::fromXml(*xml);legacy.setProperty("layerType1",0,nullptr);
-    for(int i=legacy.getNumChildren();--i>=0;)if(legacy.getChild(i).hasType("ElectricPiano"))legacy.removeChild(i,nullptr);
+    for(int i=legacy.getNumChildren();--i>=0;)if(legacy.getChild(i).hasType("ElectricPiano") || legacy.getChild(i).getProperty("id").toString().endsWith("Pan"))legacy.removeChild(i,nullptr);
+    for(int i=1;i<=Sf2Engine::layerCount;++i)legacy.removeProperty("layerOutput"+juce::String(i),nullptr);
     juce::MemoryBlock oldState;if(auto oldXml=legacy.createXml())juce::AudioProcessor::copyXmlToBinary(*oldXml,oldState);
     processor->setStateInformation(oldState.getData(),int(oldState.getSize()));check(processor->layerType(0)==Type::sf2,"legacy type");
+    check(processor->layerConfig(0).pan==0&&processor->layerConfig(0).outputBus==0,"legacy pan/output defaults");
     check(processor->electricPianoConfig(0).controls==ElectricPianoEngine::Config{}.controls,"legacy defaults");
     processor->setStateInformation(state.getData(),int(state.getSize()));
     ElectricPianoEditorPanel panel(*processor,0);panel.setSize(704,300);
@@ -89,7 +113,7 @@ int main(){juce::ScopedJuceInitialiser_GUI init;try{
         for(int n:{48,52,55,60,64,67,72,76,79,84})midi.addEvent(juce::MidiMessage::noteOn(1,n,1.f),64);
         float peak=0;for(int b=0;b<150;++b){audio.clear();engine->process(audio,midi,configs);midi.clear();
             peak=std::max(peak,audio.getMagnitude(0,256));for(int ch=0;ch<2;++ch)for(int s=0;s<256;++s)check(std::isfinite(audio.getSample(ch,s)),"finite");}
-        check(peak>0&&peak<1,"chord headroom");check(configs[0].controls[2]==1&&configs[0].controls[4]==1,"CC channel/wheel");
+        check(peak>0&&peak<1,"chord headroom");check(configs[0].controls[2]==1&&configs[0].controls[5]==1,"CC channel/wheel");
         check(configs[0].cc[3]==71&&configs[0].learning==-1,"MIDI learn");
         for(bool inverted:{false,true}){
             engine->stopAllSounds();globalSustainInverted().store(inverted);
@@ -105,9 +129,41 @@ int main(){juce::ScopedJuceInitialiser_GUI init;try{
         engine->stopAllSounds();audio.clear();engine->process(audio,midi,configs);check(audio.getMagnitude(0,256)==0,"panic");
     }
     // Actual processor render also follows the saved layer type.
+    // Preset navigation and MIDI commands use the same message-thread path.
+    check(processor->stepLayerTimbre(0,1),"next Rhodes");
+    const auto before=processor->electricPianoConfig(0).preset;
+    ContinuousPadRegressionAccess::cc(*processor,22,0);ContinuousPadRegressionAccess::cc(*processor,22,127);
+    check(processor->electricPianoConfig(0).preset==(before+1)%7,"MIDI next Rhodes");
+    ContinuousPadRegressionAccess::cc(*processor,22,127);
+    check(processor->electricPianoConfig(0).preset==(before+1)%7,"MIDI repeat latch");
+    processor->setStateInformation(state.getData(),int(state.getSize()));
     processor->prepareToPlay(48000,256);ContinuousPadRegressionAccess::activateForTest(*processor);
     audio.clear();midi.addEvent(juce::MidiMessage::noteOn(1,60,1.f),0);processor->processBlock(audio,midi);
     check(processor->layerPeak(0)>0,"processor routing");processor->panic();processor->releaseResources();
+    // Real AudioProcessor buses: isolation, centre unity, constant power and fallback.
+    for(int i=1;i<processor->activeLayerCount();++i){auto r=processor->layerConfig(i);r.enabled=false;processor->setLayerConfig(i,r);}
+    c={};c.controls[5]=0;processor->setElectricPianoConfig(0,c);
+    auto render=[&](float pan,int requested,bool extra){
+        auto layout=processor->getBusesLayout();layout.outputBuses.set(1,extra?juce::AudioChannelSet::stereo():juce::AudioChannelSet::disabled());
+        check(processor->setBusesLayout(layout),"bus layout");
+        auto r=processor->layerConfig(0);r.pan=pan;r.outputBus=requested;r.enabled=true;processor->setLayerConfig(0,r);
+        processor->prepareToPlay(48000,256);
+        juce::AudioBuffer<float> busAudio(extra?4:2,256);juce::MidiBuffer events;
+        events.addEvent(juce::MidiMessage::noteOn(1,60,.8f),0);
+        std::array<double,4> energy{};
+        for(int b=0;b<12;++b){processor->processBlock(busAudio,events);events.clear();
+            for(int ch=0;ch<busAudio.getNumChannels();++ch)for(int frame=0;frame<256;++frame){const auto v=busAudio.getSample(ch,frame);energy[(size_t)ch]+=v*v;}}
+        processor->releaseResources();return energy;
+    };
+    const auto centre=render(0,1,true),left=render(-1,1,true),right=render(1,1,true);
+    check(centre[0]==0&&centre[1]==0&&centre[2]>0&&centre[3]>0,"extra bus isolation");
+    check(left[3]==0&&right[2]==0,"layer pan hard edges");
+    const double power=centre[2]+centre[3];
+    check(std::abs((left[2]+left[3])/power-1)<1e-4&&std::abs((right[2]+right[3])/power-1)<1e-4,"processor constant power");
+    const auto main=render(0,0,false),fallback=render(0,1,false);
+    check(main==fallback&&main[0]>0,"disabled bus falls back exactly");
+    auto sparse=processor->getBusesLayout();sparse.outputBuses.set(8,juce::AudioChannelSet::stereo());
+    check(processor->isBusesLayoutSupported(sparse),"sparse layout supported");
     std::cout<<"OK: state, programs, Live Set, panel, MIDI, headroom, sample rate and panic. Storage: "<<root.getFullPathName()<<'\n';
     return 0;
 }catch(const std::exception& e){std::cout<<"::error::electric-piano-integration: "<<e.what()<<std::endl;return 1;}}

@@ -4,7 +4,7 @@
 
 // Keep JUCE's standalone audio, MIDI, settings and processor lifecycle, but
 // configure the OS window decoration BEFORE the first visible frame.
-class ClassicPlayerStandaloneApp final : public juce::JUCEApplication
+class ClassicPlayerStandaloneApp final : public juce::JUCEApplication, private juce::Timer
 {
 public:
     ClassicPlayerStandaloneApp()
@@ -27,6 +27,8 @@ public:
     void initialise(const juce::String&) override
     {
         auto holder = createHolder();
+        activeHolder=holder.get();
+        updateOutputPairs();startTimer(750);
         if (juce::Desktop::getInstance().getDisplays().displays.isEmpty())
         {
             headlessHolder = std::move(holder);
@@ -60,12 +62,35 @@ public:
 
     void shutdown() override
     {
+        stopTimer();activeHolder=nullptr;
         headlessHolder.reset();
         window.reset();
         properties.saveIfNeeded();
     }
 
 private:
+    void timerCallback() override { updateOutputPairs(); }
+    void updateOutputPairs()
+    {
+        if(activeHolder==nullptr || activeHolder->processor==nullptr)return;
+        auto* device=activeHolder->deviceManager.getCurrentAudioDevice();
+        if(device==nullptr)return;
+        const int count=juce::jlimit(2,18,(device->getOutputChannelNames().size()/2)*2);
+        if(count==configuredOutputs)return;
+        configuredOutputs=count;
+        activeHolder->stopPlaying();
+        auto layout=activeHolder->processor->getBusesLayout();
+        layout.outputBuses.set(0,count==2?juce::AudioChannelSet::stereo():juce::AudioChannelSet::discreteChannels(count));
+        for(int i=1;i<layout.outputBuses.size();++i)layout.outputBuses.set(i,juce::AudioChannelSet::disabled());
+        if(activeHolder->processor->setBusesLayout(layout)){
+            auto setup=activeHolder->deviceManager.getAudioDeviceSetup();
+            setup.useDefaultOutputChannels=false;setup.outputChannels.clear();setup.outputChannels.setRange(0,count,true);
+            activeHolder->deviceManager.setAudioDeviceSetup(setup,true);
+        }
+        activeHolder->startPlaying();
+    }
+    juce::StandalonePluginHolder* activeHolder=nullptr;
+    int configuredOutputs=0;
     std::unique_ptr<juce::StandalonePluginHolder> createHolder()
     {
         juce::Array<juce::StandalonePluginHolder::PluginInOuts> channels;

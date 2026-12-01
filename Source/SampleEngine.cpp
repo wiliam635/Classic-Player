@@ -1591,6 +1591,6 @@ void SampleEngine::process(juce::AudioBuffer<float>& output, const juce::MidiBuf
         events.addEvents(layerMidi, 0, -1, 0);
         scratch.clear();
         renderLayer(layers[(size_t) layer], scratch, events, routing[(size_t) layer]);
-        processEffectsAndMix(layers[(size_t) layer], output, routing[(size_t) layer]);
+        processEffectsAndMix(layers[(size_t) layer], routing[(size_t)layer].mixDestination ? *routing[(size_t)layer].mixDestination : output, routing[(size_t) layer]);
     }
 }

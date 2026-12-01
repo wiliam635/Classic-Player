@@ -225,12 +225,13 @@ float HammondEngine::renderVoice(Voice& v,Layer& l,const std::array<float,9>& ba
     }
     return v.transition.process(sum*v.envelope*v.velocity);
 }
-void HammondEngine::process(juce::AudioBuffer<float>& out,const juce::MidiBuffer& host,
+void HammondEngine::process(juce::AudioBuffer<float>& mainOutput,const juce::MidiBuffer& host,
     std::array<Config,layerCount>& configs,const std::array<juce::MidiBuffer,layerCount>* routed)
 {
     juce::ScopedNoDenormals noDenormals;
     for(int index=0;index<layerCount;++index){
         auto& c=configs[(size_t)index];auto& l=layers[(size_t)index];
+        auto& out=c.routing.mixDestination ? *c.routing.mixDestination : mainOutput;
         if(!c.routing.enabled){if(l.enabled)unload(index);continue;}
         l.enabled=true;
         // MIDI changes only update the block-local Config. Keep the Leslie

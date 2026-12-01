@@ -50,8 +50,8 @@ public:
         // Learned layer controls belong to the Classic mixer, not to every
         // SoundFont listening on the same MIDI channel.
         // One slot per ClassicPlayerAudioProcessor::LearnTarget (static_assert in PluginProcessor.h).
-        std::array<int, 7> learnedControlCCs { -1, -1, -1, -1, -1, -1, -1 };
-        std::array<int, 7> learnedControlChannels { -1, -1, -1, -1, -1, -1, -1 };
+        std::array<int, 10> learnedControlCCs { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+        std::array<int, 10> learnedControlChannels { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
         NordSplit nordSplit;
         NordArpSettings nordArp;
         int lowNote = 0;
@@ -102,6 +102,8 @@ public:
         NordMorphSettings nordMorph;
         float gain = 0.8f;
         float pan = 0.0f;
+        int outputBus = 0; // 0 main, 1..8 additional stereo pairs
+        juce::AudioBuffer<float>* mixDestination = nullptr; // runtime only
         float attack = 5.0f;
         float decayMs = 0.0f; // 0 bypasses the additional ADSR stage for old programs.
         float sustainLevel = 100.0f;
@@ -177,6 +179,8 @@ public:
     void setRuntimeConfig(int layer, const LayerConfig& config);
     juce::String getSoundFontPath(int layer) const;
     std::vector<Preset> getPresets(int layer) const;
+    bool hasPresets(int layer) const;
+    juce::String getSelectedPresetName(int layer) const;
     int getSelectedBank(int layer) const;
     int getSelectedProgram(int layer) const;
     void selectPreset(int layer, int bank, int program);

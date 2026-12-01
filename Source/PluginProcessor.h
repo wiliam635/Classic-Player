@@ -25,7 +25,7 @@ class ClassicPlayerAudioProcessor final : public juce::AudioProcessor,
 {
 public:
     // Keep existing indices stable because mappings are serialized by index.
-    enum class LearnTarget { volume = 0, cutoff, reverb, compressor, release, mute, off, count };
+    enum class LearnTarget { volume = 0, cutoff, reverb, compressor, release, mute, off, pan, previousTimbre, nextTimbre, count };
     void beginMasterMidiLearn();
     void resetMasterMidiLearn();
     bool isMasterMidiLearning() const { return masterLearning.load(); }
@@ -173,6 +173,10 @@ public:
     void unloadDx7(int layer);
     bool hasDx7(int layer) const;
     bool hasAnalogSynth(int layer) const;
+    bool stepLayerTimbre(int layer, int direction);
+    bool canStepLayerTimbre(int layer) const;
+    juce::String currentLayerTimbreName(int layer) const;
+    int availableLayerOutputs() const;
     ElectricPianoEngine::Config electricPianoConfig(int layer) const;
     void setElectricPianoConfig(int layer, const ElectricPianoEngine::Config&);
     HammondEngine::Config hammondConfig(int layer) const;
@@ -392,6 +396,7 @@ private:
     struct RealtimeLayerParameters
     {
         std::atomic<float>* Gain = nullptr;
+        std::atomic<float>* Pan = nullptr;
         std::atomic<float>* PreGainDb = nullptr;
         std::atomic<float>* Attack = nullptr;
         std::atomic<float>* Decay = nullptr;
@@ -549,6 +554,11 @@ private:
     std::array<ExternalInstrumentHost, Sf2Engine::layerCount> externalInstruments;
     juce::Array<juce::File> externalInstrumentLibrary;
     std::array<juce::AudioBuffer<float>, Sf2Engine::layerCount> externalScratch;
+    std::array<juce::AudioBuffer<float>, Sf2Engine::layerCount> layerMixBuffers;
+    std::array<juce::SmoothedValue<float>, Sf2Engine::layerCount> layerPanSmoothing;
+    std::array<std::atomic<int>, Sf2Engine::layerCount> pendingTimbreSteps {};
+    std::array<std::array<std::atomic<bool>,2>,Sf2Engine::layerCount> timbreCCPressed {};
+    std::array<int,Sf2Engine::layerCount> analogPresetIndices {};
     std::array<juce::MidiBuffer, Sf2Engine::layerCount> externalMidi;
     std::array<Sf2Engine::LayerConfig, Sf2Engine::layerCount> dx7LayerConfigs {};
     std::array<AnalogSynthEngine::Config, Sf2Engine::layerCount> analogLayerConfigs {};

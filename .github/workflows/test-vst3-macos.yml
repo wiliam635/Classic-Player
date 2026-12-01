@@ -21,6 +21,9 @@ on:
       - Source/PluginProcessor.cpp
       - Source/PluginProcessor.h
       - Source/HammondRegressionTest.cpp
+      - Source/LayerMix.h
+      - Source/LayerMixRegressionTest.cpp
+      - Source/NativeStandaloneApp.cpp
       - Source/ElectricPiano/**
       - Source/ElectricPiano*.cpp
       - Source/ElectricPiano*.h
@@ -56,7 +59,7 @@ jobs:
 
       - name: Run electric piano regressions
         run: |
-          cmake --build build/macos-compat-arm64 --config Release --target ClassicPlayerElectricPianoTest ClassicPlayerElectricPianoIntegrationTest --parallel 2
+          cmake --build build/macos-compat-arm64 --config Release --target ClassicPlayerElectricPianoTest ClassicPlayerLayerMixTest ClassicPlayerElectricPianoIntegrationTest --parallel 2
           ctest --test-dir build/macos-compat-arm64 -C Release -R "^electric-piano" --output-on-failure
 
       - name: Assemble and verify universal VST3

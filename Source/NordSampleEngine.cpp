@@ -980,15 +980,16 @@ void NordSampleEngine::processEffectsAndMix(Layer& layer, juce::AudioBuffer<floa
                           hasVoices, effectTailPeak, samples, currentSampleRate);
 }
 
-void NordSampleEngine::process(juce::AudioBuffer<float>& output, const juce::MidiBuffer& midi,
+void NordSampleEngine::process(juce::AudioBuffer<float>& mainOutput, const juce::MidiBuffer& midi,
                                const std::array<juce::MidiBuffer, layerCount>& routedMidi,
                                const std::array<Sf2Engine::LayerConfig, layerCount>& routing)
 {
     const juce::ScopedTryLock stateLock(lock);
-    if (!stateLock.isLocked() || output.getNumChannels() <= 0) return;
+    if (!stateLock.isLocked() || mainOutput.getNumChannels() <= 0) return;
     for (int i = 0; i < layerCount; ++i)
     {
         auto& layer = layers[(size_t) i];
+        auto& output=routing[(size_t)i].mixDestination ? *routing[(size_t)i].mixDestination : mainOutput;
         if (!layer.loaded || !routing[(size_t) i].enabled) continue;
         const auto& localMidi = routedMidi[(size_t) i];
         const auto hasVoices = std::any_of(layer.voices.begin(), layer.voices.end(),
