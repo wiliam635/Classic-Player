@@ -1817,5 +1817,5 @@ int main(int argc, char** argv)
             check(stream.openedOk()&&png.writeImageToStream(image,stream),"panel screenshot");
         }
         return 0;
-    }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
+    }catch(const std::exception& e){std::cout<<"::error::FAIL hammond-test: "<<e.what()<<std::endl;return 1;}
 }
