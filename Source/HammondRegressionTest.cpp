@@ -1,3 +1,4 @@
+#include "CrashTrace.h"
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "HammondEditorPanel.h"
@@ -1672,6 +1673,7 @@ static void nordOrganRegression()
 
 int main(int argc, char** argv)
 {
+    CLASSIC_INSTALL_CRASH_TRACE();
     juce::ScopedJuceInitialiser_GUI init;
     try{
         if (argc > 1 && juce::String(argv[1]) == "--pad-cutoff") { continuousPadCutoffRegression(); return 0; }

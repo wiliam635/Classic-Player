@@ -1,3 +1,4 @@
+#include "CrashTrace.h"
 #include "ClassicBackupRegression.h"
 #include "PluginProcessor.h"
 #include <iostream>
@@ -583,6 +584,7 @@ static void bundleSettingsRoundTrip()
 
 int main(int argc, char** argv)
 {
+    CLASSIC_INSTALL_CRASH_TRACE();
     juce::ScopedJuceInitialiser_GUI initialise;
     try
     {

@@ -1,3 +1,4 @@
+#include "CrashTrace.h"
 #include "PluginProcessor.h"
 #include "ClassicBackup.h"
 #include "ElectricPianoEditorPanel.h"
@@ -10,7 +11,7 @@ struct ContinuousPadRegressionAccess {
     static void activateForTest(ClassicPlayerAudioProcessor& p){p.activated.store(true);}
 };
 static void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
-int main(){juce::ScopedJuceInitialiser_GUI init;try{
+int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;try{
     using Type=ClassicPlayerAudioProcessor::LayerType;
     static_assert(int(Type::electricPiano)==10 && int(Type::nordOrgan)==9 && int(Type::hammond)==5);
     // Isolated storage preserves the user's programs and installed settings.
