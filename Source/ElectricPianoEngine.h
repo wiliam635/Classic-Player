@@ -1,4 +1,5 @@
 #pragma once
+#include <juce_data_structures/juce_data_structures.h>
 #include "Sf2Engine.h"
 #include "LayerEffects.h"
 #include "ElectricPiano/ElectricPiano.h"
