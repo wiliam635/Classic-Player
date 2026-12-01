@@ -436,8 +436,8 @@ void ClassicPlayerAudioProcessor::timerCallback()
 
 ClassicPlayerAudioProcessor::ClassicPlayerAudioProcessor(juce::File programStorageOverride)
     : AudioProcessor([]{ BusesProperties buses;
-        buses.withOutput("Output",juce::AudioChannelSet::stereo(),true);
-        for(int i=2;i<=9;++i)buses.withOutput("Layer Out "+juce::String(i),juce::AudioChannelSet::stereo(),false);
+        buses=buses.withOutput("Output",juce::AudioChannelSet::stereo(),true); // withOutput devolve uma cópia
+        for(int i=2;i<=9;++i)buses=buses.withOutput("Layer Out "+juce::String(i),juce::AudioChannelSet::stereo(),false);
         return buses;}()),
       parameters(*this, nullptr, "CLASSIC_PLAYER", createParameters()),
       programStorageRoot(std::move(programStorageOverride))
