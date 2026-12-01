@@ -60,6 +60,7 @@ private:
     std::array<std::array<double,6>, sizeof(Parameters)/sizeof(double)> curves_{};
     std::array<int, sizeof(Parameters)/sizeof(double)> order_{};
     int curveCount_=0;
+    bool usePoints_=true; // um JSON carregado substitui o timbre embutido
     bool eqDirty_=true;
     double sr_=44100, releaseScale_=1; std::array<bool,16> pedal_{}; std::array<float,16> channelGain_{}; std::uint64_t age_=0;
     static constexpr int bands=28;

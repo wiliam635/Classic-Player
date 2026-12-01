@@ -17,7 +17,7 @@ int main(int argc,char** argv){try{
         return file?0:2;
     }
     if(argc!=7){std::cerr<<"nota velocity segundos saida.wav taxa parametros.json; ou --batch saida.bin\n";return 1;}
-    std::string error;if(!piano.loadParameters(argv[6],&error)){std::cerr<<error;return 2;}
+    std::string error;if(std::string(argv[6])!="-"&&!piano.loadParameters(argv[6],&error)){std::cerr<<error;return 2;}
     const double rate=std::atof(argv[5]),duration=std::atof(argv[3]);
     if(!std::isfinite(duration)||duration<=0||duration>120)return 2;
     piano.prepare(rate);std::vector<float> audio(size_t(duration*rate));piano.noteOn(std::atoi(argv[1]),std::atof(argv[2]));piano.process(audio.data(),int(audio.size()));

@@ -33,6 +33,22 @@ void put(Parameters& p,int i,double x){int n=0;
 #undef PARAM
 }
 bool commonEQ(const std::string& name){return name=="lp"||name.rfind("eq",0)==0;}
+#define POINT_NOTES(...) constexpr int pointNotes[]={__VA_ARGS__};
+#define POINT(key,...)
+#include "Points.inc"
+#undef POINT_NOTES
+#undef POINT
+constexpr int pointCount=int(sizeof(pointNotes)/sizeof(*pointNotes));
+void applyPoints(Parameters& p,int note){
+ int hi=0;while(hi<pointCount-1&&pointNotes[hi]<note)++hi;
+ const int lo=hi>0?hi-1:0;
+ const double t=hi==lo?0.:std::clamp((note-pointNotes[lo])/double(pointNotes[hi]-pointNotes[lo]),0.,1.);
+#define POINT_NOTES(...)
+#define POINT(key,...) {static constexpr double v[]={__VA_ARGS__};static_assert(sizeof(v)/sizeof(*v)==pointCount);p.key=v[lo]+t*(v[hi]-v[lo]);}
+#include "Points.inc"
+#undef POINT_NOTES
+#undef POINT
+}
 double polynomial(const std::array<double,6>& c,double u){double result=c[5];for(int i=4;i>=0;--i)result=result*u+c[i];return result;}
 // Parser JSON restrito, completo para objetos, listas, strings e números do formato.
 struct Json {std::map<std::string,Json> obj; std::vector<Json> arr; std::string str; double num=0; char type=0;};
@@ -78,9 +94,9 @@ bool ElectricPiano::loadParameters(const std::string& path,std::string* error){t
  order[nc]=id;for(int k=0;k<6;++k){if(entry.second.arr[k].type!='n')throw std::runtime_error("coeficiente inválido");curves[nc][k]=entry.second.arr[k].num;}++nc;}}
  // Rejeita configurações extremas antes de alterar o estado do instrumento.
  for(int n=0;n<128;++n){Parameters test=p;double u=clip((n-62)/34.,-1.,1.);for(int k=0;k<nc;++k){auto c=curves[k];put(test,order[k],polynomial(c,u));}for(int k=0;k<count;++k)if(std::abs(get(test,k))>100)throw std::runtime_error("curva extrema");}
- base_=p;curves_=curves;order_=order;curveCount_=nc;eqDirty_=true;prepare(sr_);return true;
+ base_=p;usePoints_=false;curves_=curves;order_=order;curveCount_=nc;eqDirty_=true;prepare(sr_);return true;
  }catch(const std::exception& e){if(error)*error=e.what();return false;}}
-void ElectricPiano::buildNotes(){for(int n=0;n<128;++n){auto p=base_;double u=clip((n-62)/34.,-1.,1.);for(int k=0;k<curveCount_;++k){auto c=curves_[k];put(p,order_[k],polynomial(c,u));}notes_[n]=p;}}
+void ElectricPiano::buildNotes(){for(int n=0;n<128;++n){auto p=base_;if(usePoints_)applyPoints(p,n);double u=clip((n-62)/34.,-1.,1.);for(int k=0;k<curveCount_;++k){auto c=curves_[k];put(p,order_[k],polynomial(c,u));}notes_[n]=p;}}
 double ElectricPiano::targetMagnitude(double hz)const noexcept {double f=hz+1,db=0;auto bell=[&](double c,double g,double w){double x=log2(f/exp(c))/w;return g*exp(-.5*x*x);};db=bell(base_.eq1f,base_.eq1g,1)+bell(base_.eq2f,base_.eq2g,.9)+bell(base_.eq3f,base_.eq3g,.8);return pow(10,db/20)/(1+pow(f/exp(base_.lp),4))*f/sqrt(f*f+35*35);}
 void ElectricPiano::buildEQ(){
  // HP de primeira ordem e LP Butterworth de quarta ordem; a malha de picos
@@ -91,7 +107,7 @@ void ElectricPiano::buildEQ(){
  constexpr int points=240;std::array<double,bands> gains{},freq{};std::array<double,points> fs{},target{};
  for(int j=0;j<bands;++j)freq[j]=24*pow(14000./24,j/double(bands-1));
  for(int i=0;i<points;++i){fs[i]=40*pow(10000./40,i/double(points-1));double mag=1;for(int j=bands;j<bands+3;++j)mag*=eq_[j].magnitude(fs[i],sr_);target[i]=20*log10(targetMagnitude(fs[i])/mag);}
- for(int pass=0;pass<18;++pass){for(int j=0;j<bands;++j){double dot=0,norm=0;auto unit=Biquad::peak(sr_,freq[j],2,1);for(int i=0;i<points;++i){double predicted=0;for(int b=0;b<bands;++b)if(b!=j)predicted+=20*log10(eq_[b].magnitude(fs[i],sr_));double basis=20*log10(unit.magnitude(fs[i],sr_));dot+=basis*(target[i]-predicted);norm+=basis*basis;}gains[j]=clip(dot/norm,-40,40);eq_[j]=Biquad::peak(sr_,freq[j],2,gains[j]);}}
+ for(int pass=0;pass<30;++pass){for(int j=0;j<bands;++j){double dot=0,norm=0;auto unit=Biquad::peak(sr_,freq[j],1.4,1);for(int i=0;i<points;++i){double predicted=0;for(int b=0;b<bands;++b)if(b!=j)predicted+=20*log10(eq_[b].magnitude(fs[i],sr_));double basis=20*log10(unit.magnitude(fs[i],sr_));dot+=basis*(target[i]-predicted);norm+=basis*basis;}gains[j]=clip(dot/norm,-40,40);eq_[j]=Biquad::peak(sr_,freq[j],1.4,gains[j]);}}
 }
 double ElectricPiano::eqMagnitude(double f)const noexcept{double a=1;for(auto& b:eq_)a*=b.magnitude(f,sr_);return a;}
 void ElectricPiano::prepare(double rate){if(!std::isfinite(rate)||rate<32000||rate>192000)throw std::invalid_argument("taxa inválida");bool rebuild=eqDirty_||rate!=sr_;sr_=rate;reset();buildNotes();if(rebuild){eq_={};buildEQ();eqDirty_=false;}else for(auto& b:eq_){b.z1=0;b.z2=0;}}

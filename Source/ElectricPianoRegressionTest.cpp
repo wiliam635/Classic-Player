@@ -41,17 +41,17 @@ int main(){try{
  for(int i=0;i<12;++i)p.process(a.data(),int(a.size()));
  check(p.activeVoices()==0,"pedal do canal não soltou");p.noteOn(62,.7f,3);p.allNotesOff(3,true);
  check(p.activeVoices()==0,"all sounds off");audioPath=false;
- // Parâmetros e curvas embutidos devem soar como o JSON de referência.
- ep::ElectricPiano embedded;embedded.prepare(sr);p.prepare(sr);embedded.noteOn(29,.63f);p.noteOn(29,.63f);
- std::vector<float> reference(a.size());embedded.process(reference.data(),int(reference.size()));p.process(a.data(),int(a.size()));
- check(a==reference,"modelo embutido diverge do JSON");
+ // Timbre embutido: sem saltos de volume entre notas vizinhas e mais forte quando se toca mais forte.
+ ep::ElectricPiano embedded;embedded.prepare(sr);double before=0;
+ for(int n=28;n<=100;++n){double level[2];int i=0;for(float v:{.35f,.9f}){embedded.prepare(sr);embedded.noteOn(n,v);embedded.process(a.data(),int(a.size()));level[i++]=10*log10(energy(a));}
+  check(level[1]>level[0],"dinâmica invertida");if(n>28&&std::abs(level[1]-before)>=6){std::cout<<"salto na nota "<<n<<": "<<level[1]-before<<" dB\n";check(false,"salto de volume entre notas");}before=level[1];}
  // Invariância a blocos: o estado não depende do tamanho da chamada.
- ep::ElectricPiano q;p.prepare(sr);q.prepare(sr);p.noteOn(76,.6f);q.noteOn(76,.6f);std::vector<float>b(a.size());p.process(a.data(),int(a.size()));for(size_t i=0;i<b.size();i+=37)q.process(b.data()+i,int(std::min(size_t(37),b.size()-i)));check(a==b,"dependência de bloco");
+ ep::ElectricPiano q;check(q.loadParameters(EP_REFERENCE_JSON,&e),e.c_str());p.prepare(sr);q.prepare(sr);p.noteOn(76,.6f);q.noteOn(76,.6f);std::vector<float>b(a.size());p.process(a.data(),int(a.size()));for(size_t i=0;i<b.size();i+=37)q.process(b.data()+i,int(std::min(size_t(37),b.size()-i)));check(a==b,"dependência de bloco");
  }
  check(allocations==0,"alocação no áudio");
  // Curvas e falhas de parsing sem alterar a configuração anterior.
  std::ifstream f(EP_REFERENCE_JSON);std::string base((std::istreambuf_iterator<char>(f)),{});
- {std::ofstream o("teste-curvas.json");o<<"{\"base\":"<<base<<",\"curvas\":{\"g\":[23.344595725100888,0,0,0,0,0]}}";}
+ {std::ofstream o("teste-curvas.json");o<<"{\"base\":"<<base<<",\"curvas\":{\"g\":[17.903912411924257,0,0,0,0,0]}}";}
  ep::ElectricPiano p,q;std::string err;check(p.loadParameters("teste-curvas.json",&err),err.c_str());check(q.loadParameters(EP_REFERENCE_JSON,&err),err.c_str());p.noteOn(60,.5f);q.noteOn(60,.5f);std::vector<float>a(4410),b(4410);p.process(a.data(),4410);q.process(b.data(),4410);check(std::abs(10*log10(energy(a)/energy(b))-3)<1e-5,"ganho da curva");
  {std::ofstream o("teste-curvas.json");o<<"{\"base\":{}}";}check(!p.loadParameters("teste-curvas.json",&err),"JSON inválido aceito");std::remove("teste-curvas.json");
  // Todos os parâmetros individuais aceitam curvas absolutas; EQ é rejeitado.
@@ -65,7 +65,7 @@ int main(){try{
   check(p.loadParameters("teste-curvas.json",&err)!=eq,"cobertura dos parâmetros de curva");
  }
  // Sexto coeficiente e saturação de u, com ganho absoluto fácil de medir.
- {std::ofstream o("teste-curvas.json");o<<"{\"base\":"<<base<<",\"curvas\":{\"g\":[20.344595725100888,1,0,0,0,2]}}";}
+ {std::ofstream o("teste-curvas.json");o<<"{\"base\":"<<base<<",\"curvas\":{\"g\":[14.903912411924257,1,0,0,0,2]}}";}
  check(p.loadParameters("teste-curvas.json",&err),err.c_str());
  for(int note:{0,28,45,62,79,96,127}){p.prepare(44100);q.prepare(44100);p.noteOn(note,.63f);q.noteOn(note,.63f);p.process(a.data(),4410);q.process(b.data(),4410);
   double u=std::max(-1.,std::min(1.,(note-62)/34.));check(std::abs(10*log10(energy(a)/energy(b))-(u+2*pow(u,5)))<1e-4,"polinômio absoluto e limites");}
