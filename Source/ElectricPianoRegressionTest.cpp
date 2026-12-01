@@ -51,8 +51,33 @@ int main(){try{
  check(allocations==0,"alocação no áudio");
  // Curvas e falhas de parsing sem alterar a configuração anterior.
  std::ifstream f(EP_REFERENCE_JSON);std::string base((std::istreambuf_iterator<char>(f)),{});
- {std::ofstream o("teste-curvas.json");o<<"{\"base\":"<<base<<",\"ordem\":[\"g\"],\"passo\":{\"g\":3},\"curvas\":[[1,0,0,0]]}";}
+ {std::ofstream o("teste-curvas.json");o<<"{\"base\":"<<base<<",\"curvas\":{\"g\":[23.344595725100888,0,0,0,0,0]}}";}
  ep::ElectricPiano p,q;std::string err;check(p.loadParameters("teste-curvas.json",&err),err.c_str());check(q.loadParameters(EP_REFERENCE_JSON,&err),err.c_str());p.noteOn(60,.5f);q.noteOn(60,.5f);std::vector<float>a(4410),b(4410);p.process(a.data(),4410);q.process(b.data(),4410);check(std::abs(10*log10(energy(a)/energy(b))-3)<1e-5,"ganho da curva");
  {std::ofstream o("teste-curvas.json");o<<"{\"base\":{}}";}check(!p.loadParameters("teste-curvas.json",&err),"JSON inválido aceito");std::remove("teste-curvas.json");
+ // Todos os parâmetros individuais aceitam curvas absolutas; EQ é rejeitado.
+ struct Entry {const char* name;double value;};const Entry entries[]={
+#define PARAM(k,v) {#k,v},
+#include "ElectricPiano/Parameters.inc"
+#undef PARAM
+ };
+ for(const auto& entry:entries){std::string name=entry.name;bool eq=name=="lp"||name.rfind("eq",0)==0;
+  {std::ofstream o("teste-curvas.json");o<<"{\"base\":"<<base<<",\"curvas\":{\""<<name<<"\":["<<std::scientific; o.precision(17);o<<entry.value<<",0,0,0,0,0]}}";}
+  check(p.loadParameters("teste-curvas.json",&err)!=eq,"cobertura dos parâmetros de curva");
+ }
+ // Sexto coeficiente e saturação de u, com ganho absoluto fácil de medir.
+ {std::ofstream o("teste-curvas.json");o<<"{\"base\":"<<base<<",\"curvas\":{\"g\":[20.344595725100888,1,0,0,0,2]}}";}
+ check(p.loadParameters("teste-curvas.json",&err),err.c_str());
+ for(int note:{0,28,45,62,79,96,127}){p.prepare(44100);q.prepare(44100);p.noteOn(note,.63f);q.noteOn(note,.63f);p.process(a.data(),4410);q.process(b.data(),4410);
+  double u=std::max(-1.,std::min(1.,(note-62)/34.));check(std::abs(10*log10(energy(a)/energy(b))-(u+2*pow(u,5)))<1e-4,"polinômio absoluto e limites");}
+ // Falha não altera o modelo carregado.
+ {std::ofstream o("teste-curvas.json");o<<"{\"base\":"<<base<<",\"curvas\":{\"h_a\":[1,2]}}";}
+ check(!p.loadParameters("teste-curvas.json",&err),"curva curta aceita");
+ p.prepare(44100);q.prepare(44100);p.noteOn(96,.63f);q.noteOn(96,.63f);p.process(a.data(),4410);q.process(b.data(),4410);
+ check(std::abs(10*log10(energy(a)/energy(b))-3)<1e-4,"falha mudou o modelo");
+ // A desativação da camada nova produz diferença audível.
+ {std::ofstream o("teste-curvas.json");o<<"{\"base\":"<<base<<",\"curvas\":{\"h_a\":[-100,0,0,0,0,0]}}";}
+ check(p.loadParameters("teste-curvas.json",&err),err.c_str());p.noteOn(45,.8f);q.prepare(44100);q.noteOn(45,.8f);p.process(a.data(),4410);q.process(b.data(),4410);
+ double difference=0;for(size_t i=0;i<a.size();++i)difference+=std::abs(a[i]-b[i]);check(difference>1e-3,"harmônicos ausentes");
+ std::remove("teste-curvas.json");
  std::cout<<"OK: finitude, sinal, limites, 64 vozes, roubo, repetição, pedal, curvas, blocos e zero alocações.\n";return 0;
  }catch(const std::exception& e){audioPath=false;std::cerr<<"FALHA: "<<e.what()<<'\n';return 1;}}

@@ -32,6 +32,11 @@ if(CLASSIC_PLAYER_EP_TEST_ONLY)
     add_executable(ClassicPlayerElectricPianoTest Source/ElectricPianoRegressionTest.cpp Source/ElectricPiano/ElectricPiano.cpp)
     target_compile_definitions(ClassicPlayerElectricPianoTest PRIVATE EP_REFERENCE_JSON="${CMAKE_CURRENT_SOURCE_DIR}/Source/ElectricPianoReference.json")
     add_test(NAME electric-piano COMMAND ClassicPlayerElectricPianoTest)
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ref-ep/testar_curvas.py")
+        add_test(NAME electric-piano-curves-generator
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/ref-ep/testar_curvas.py")
+    endif()
     return()
 endif()
 
@@ -401,6 +406,11 @@ if(CLASSIC_PLAYER_BUILD_TESTS)
     add_executable(ClassicPlayerElectricPianoTest Source/ElectricPianoRegressionTest.cpp Source/ElectricPiano/ElectricPiano.cpp)
     target_compile_definitions(ClassicPlayerElectricPianoTest PRIVATE EP_REFERENCE_JSON="${CMAKE_CURRENT_SOURCE_DIR}/Source/ElectricPianoReference.json")
     add_test(NAME electric-piano COMMAND ClassicPlayerElectricPianoTest)
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ref-ep/testar_curvas.py")
+        add_test(NAME electric-piano-curves-generator
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/ref-ep/testar_curvas.py")
+    endif()
 
     juce_add_console_app(ClassicPlayerElectricPianoIntegrationTest PRODUCT_NAME "Classic Player Electric Piano Integration Test")
     target_sources(ClassicPlayerElectricPianoIntegrationTest PRIVATE Source/ElectricPianoIntegrationTest.cpp)

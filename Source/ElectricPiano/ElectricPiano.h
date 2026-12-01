@@ -40,6 +40,9 @@ private:
         bool active=false, held=false; int note=0, os=1, channel=0;
         std::uint64_t age=0; std::uint32_t rng=1;
         Parameters p;
+        struct Partial { double sn=0, cs=1, rs=0, rc=1, amplitude=0, decay=0; };
+        std::array<Partial,15> harmonics{};
+        int harmonicCount=0;
         std::array<double,4> sn{}, cs{}, rs{}, rc{};
         std::array<bool,4> mode{};
         double e1=1,e2=1,ea=1,eb=1,em2=1,em3=1,eh=1;
@@ -54,9 +57,8 @@ private:
     Parameters base_;
     std::array<Parameters,128> notes_{};
     std::array<Voice,64> voices_{};
-    std::array<std::array<double,4>,48> curves_{};
-    std::array<int,48> order_{};
-    std::array<double,48> steps_{};
+    std::array<std::array<double,6>, sizeof(Parameters)/sizeof(double)> curves_{};
+    std::array<int, sizeof(Parameters)/sizeof(double)> order_{};
     int curveCount_=0;
     bool eqDirty_=true;
     double sr_=44100, releaseScale_=1; std::array<bool,16> pedal_{}; std::array<float,16> channelGain_{}; std::uint64_t age_=0;
