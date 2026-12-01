@@ -485,11 +485,11 @@ static void padStripRestartRegression()
     juce::AudioProcessor::setTypeOfNextNewPlugin(juce::AudioProcessor::wrapperType_Standalone);
     auto b = std::make_unique<ClassicPlayerAudioProcessor>(root);
     juce::AudioProcessor::setTypeOfNextNewPlugin(juce::AudioProcessor::wrapperType_Undefined);
+    b->prepareToPlay(48000, 128); // the standalone restores its startup settings here
     check(b->padStrip().mapping(0) == 33, "pad strip mapping lost after restart");
     check(b->uiMidiMapString().contains("pk:strip:vol=26:1"), "pad strip VOLUME CC map lost after restart");
     check(b->uiMidiMapString().contains("pk:strip:cut=27:1"), "pad strip CUTOFF CC map lost after restart");
     check(!b->uiMidiMapString().contains("pk:pad:1"), "a per-program CC map became global");
-    b->prepareToPlay(48000, 128);
     ContinuousPadRegressionAccess::activateForTest(*b);
     juce::AudioBuffer<float> audio(2, 128);
     juce::MidiBuffer midi;
