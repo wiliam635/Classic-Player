@@ -103,7 +103,7 @@ jobs:
 
       - name: Build native standalone and VST3 release
         shell: pwsh
-        run: cmake --build build\windows-x64 --target ClassicPlayer_Standalone ClassicPlayer_VST3 ClassicPlayerVst3HostSmokeTest ClassicPlayerSampleEngineTest ClassicPlayerNordSampleTest ClassicPlayerMasterMidiTest ClassicConverter --config Release --parallel 2
+        run: cmake --build build\windows-x64 --target ClassicPlayer_Standalone ClassicPlayer_VST3 ClassicPlayerVst3HostSmokeTest ClassicPlayerSampleEngineTest ClassicPlayerNordSampleTest ClassicPlayerMasterMidiTest ClassicPlayerElectricPianoTest ClassicPlayerElectricPianoIntegrationTest ClassicConverter --config Release --parallel 2
 
       - name: Verify standalone artifact before packaging
         shell: pwsh

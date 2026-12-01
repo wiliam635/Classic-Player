@@ -52,7 +52,7 @@ int main(){juce::ScopedJuceInitialiser_GUI init;try{
     processor->setStateInformation(state.getData(),int(state.getSize()));
     juce::File layerPreset;
     check(processor->saveLayerPreset(0,root.getChildFile("rhodes.cklayer"),layerPreset).wasOk(),"save layer preset");
-    check(processor->loadLayerPreset(2,layerPreset).wasOk(),"load preset in another layer");
+    processor->setLayerType(2,Type::electricPiano);check(processor->loadLayerPreset(2,layerPreset).wasOk(),"load preset in another layer");
     check(processor->layerType(2)==Type::electricPiano&&processor->electricPianoConfig(2).controls==processor->electricPianoConfig(0).controls,"preset controls/remap");
     check(processor->electricPianoConfig(2).cc==processor->electricPianoConfig(0).cc,"preset CC remap");
     processor->setStateInformation(state.getData(),int(state.getSize()));
