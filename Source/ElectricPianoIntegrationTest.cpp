@@ -110,4 +110,4 @@ int main(){juce::ScopedJuceInitialiser_GUI init;try{
     check(processor->layerPeak(0)>0,"processor routing");processor->panic();processor->releaseResources();
     std::cout<<"OK: state, programs, Live Set, panel, MIDI, headroom, sample rate and panic. Storage: "<<root.getFullPathName()<<'\n';
     return 0;
-}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+}catch(const std::exception& e){std::cout<<"::error::electric-piano-integration: "<<e.what()<<std::endl;return 1;}}
