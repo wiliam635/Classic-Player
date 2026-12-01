@@ -1,0 +1,16 @@
+// CURVE(parametro, passo VAR, a, b, c, d), na ordem de teclado.py VAR.
+// u=clamp((nota-62)/34,-1.1,1.1); valor=base+passo*(a+b*u+c*u*u+d*u*u*u).
+CURVE(drive, 0.35, 0, 0, 0, 0)
+CURVE(drive_v, 0.5, 0, 0, 0, 0)
+CURVE(off, 0.15, 0, 0, 0, 0)
+CURVE(wid, 0.25, 0, 0, 0, 0)
+CURVE(d1, 0.3, 0, 0, 0, 0)
+CURVE(d2, 0.35, 0, 0, 0, 0)
+CURVE(mix, 0.1, 0, 0, 0, 0)
+CURVE(m2r, 0.2, 0, 0, 0, 0)
+CURVE(m2a, 0.7, 0, 0, 0, 0)
+CURVE(m2d, 0.5, 0, 0, 0, 0)
+CURVE(ham, 0.7, 0, 0, 0, 0)
+CURVE(bark, 0.6, 0, 0, 0, 0)
+CURVE(g, 3, 0, 0, 0, 0)
+CURVE(gv, 4, 0, 0, 0, 0)

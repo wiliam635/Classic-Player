@@ -2,7 +2,7 @@ name: Validate Nord bundle integration
 on:
   workflow_dispatch:
   push:
-    branches: [codex/nord-morph-investigation-20261103]
+    branches: [codex/nord-morph-investigation-20261103, rhodes-engine-20261201]
     paths: ['Source/**', '.github/workflows/test-nord-integration.yml']
 permissions:
   contents: read
@@ -36,9 +36,9 @@ jobs:
             cmake --preset '${{ matrix.preset }}' ${{ matrix.flags }}
           fi
       - name: Compile actual engines and processor
-        run: cmake --build build/${{ matrix.preset }} --config Release --target ClassicPlayerMasterMidiTest ClassicPlayerAudioRegressionTest ClassicPlayerHammondTest --parallel 2
+        run: cmake --build build/${{ matrix.preset }} --config Release --target ClassicPlayerMasterMidiTest ClassicPlayerAudioRegressionTest ClassicPlayerHammondTest ClassicPlayerElectricPianoTest ClassicPlayerElectricPianoIntegrationTest --parallel 2
       - name: Run audio and state regressions
-        run: ctest --test-dir build/${{ matrix.preset }} -C Release -R "^(audio-regression|master-midi|legacy-restore|liveset-swap)$" --output-on-failure
+        run: ctest --test-dir build/${{ matrix.preset }} -C Release -R "^(audio-regression|master-midi|legacy-restore|liveset-swap|electric-piano|electric-piano-integration)$" --output-on-failure
       - name: Validate responsive interface and capture previews
         shell: bash
         run: |

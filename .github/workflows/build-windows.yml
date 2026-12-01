@@ -2,7 +2,7 @@ name: Build Classic Player - Windows
 
 on:
   push:
-    branches: [codex/nord-bundle-loader-20261102, codex/nord-morph-investigation-20261103, codex/fix-client-issues-20261107, codex/review-fix-client-20261109]
+    branches: [codex/nord-bundle-loader-20261102, codex/nord-morph-investigation-20261103, codex/fix-client-issues-20261107, codex/review-fix-client-20261109, rhodes-engine-20261201]
   workflow_dispatch:
 
 jobs:
@@ -63,6 +63,8 @@ jobs:
           if ($editorSource -notmatch "externalEditorWindow->toFront\(true\)") { throw "Reutilização da janela do editor VST ausente" }
           if ($cmake -notmatch "ExternalInstrumentHost.cpp") { throw "Host externo ausente do CMake" }
           if ($cmake -notmatch "AnalogSynthEngine.cpp") { throw "Motor Classic Keys Analog ausente do CMake" }
+          if ($cmake -notmatch "ElectricPianoEngine.cpp") { throw "Motor de piano elétrico ausente do CMake" }
+          if (-not (Test-Path "Source/ElectricPiano/Curves.inc")) { throw "Curvas embutidas ausentes" }
           $analogSource = Get-Content "Source\AnalogSynthEngine.cpp" -Raw
           if ($processorSource -notmatch "LayerType::analog") { throw "Tipo de layer Analog ausente" }
           if ($processorSource -notmatch "analogSynthEngine.process") { throw "Renderização Analog ausente" }
@@ -121,7 +123,9 @@ jobs:
       - name: Run NPNO, NSMP and MIDI regressions
         shell: pwsh
         run: |
-          ctest --test-dir build\windows-x64 -C Release -R "^(npno-regression|nord-sample-regression|master-midi|backup)$" --output-on-failure
+          cmake --build build/windows-x64 --config Release --target ClassicPlayerElectricPianoTest ClassicPlayerElectricPianoIntegrationTest --parallel 2
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar testes de piano elétrico." }
+          ctest --test-dir build\windows-x64 -C Release -R "^(npno-regression|nord-sample-regression|master-midi|backup|electric-piano|electric-piano-integration)$" --output-on-failure
           if ($LASTEXITCODE -ne 0) { throw "Uma regressão de piano Nord, NSMP ou MIDI falhou." }
 
       - name: Install Inno Setup

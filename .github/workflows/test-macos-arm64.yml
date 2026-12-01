@@ -6,7 +6,7 @@ name: Test build - macOS arm64 (M1) performance branch
 on:
   workflow_dispatch:
   push:
-    branches: [codex/review-fix-client-20261109]
+    branches: [codex/review-fix-client-20261109, rhodes-engine-20261201]
 
 jobs:
   build-macos-arm64:
@@ -51,7 +51,8 @@ jobs:
           cmake --build build/arm64 --parallel 4 --target \
             ClassicPlayer_Standalone ClassicPlayer_VST3 \
             ClassicPlayerAudioRegressionTest ClassicPlayerSampleEngineTest \
-            ClassicPlayerNordSampleTest ClassicPlayerMasterMidiTest ClassicConverter
+            ClassicPlayerNordSampleTest ClassicPlayerMasterMidiTest ClassicConverter \
+            ClassicPlayerElectricPianoTest ClassicPlayerElectricPianoIntegrationTest
 
       - name: Run regression tests
         run: |
@@ -60,6 +61,9 @@ jobs:
             echo "=== $t"
             "build/arm64/${t}_artefacts/Release/$t"
           done
+
+      - name: Run electric piano regressions
+        run: ctest --test-dir build/arm64 -C Release -R "^electric-piano" --output-on-failure
 
       - name: Package for manual testing
         run: |

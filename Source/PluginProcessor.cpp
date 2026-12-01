@@ -777,6 +777,7 @@ void ClassicPlayerAudioProcessor::prepareToPlay(double sampleRate, int samplesPe
     dx7Engine.prepare(sampleRate, samplesPerBlock);
     analogSynthEngine.prepare(sampleRate, samplesPerBlock);
     hammondEngine.prepare(sampleRate, samplesPerBlock);
+    electricPianoEngine.prepare(sampleRate, samplesPerBlock);
     nordOrganEngine.prepare(sampleRate, samplesPerBlock);
     drumGainScratch.setSize(Sf2Engine::layerCount + 1,samplesPerBlock);
     drumMixScratch.setSize(2,samplesPerBlock);
@@ -837,6 +838,7 @@ void ClassicPlayerAudioProcessor::releaseResources()
     dx7Engine.stopAllSounds();
     analogSynthEngine.stopAllSounds();
     hammondEngine.stopAllSounds();
+    electricPianoEngine.stopAllSounds();
     nordOrganEngine.stopAllSounds();
     for (auto& hosted : externalInstruments) hosted.releaseResources();
     outputLimiter.reset();
@@ -1038,6 +1040,8 @@ void ClassicPlayerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     std::array<NordOrganEngine::Config, Sf2Engine::layerCount> nordOrganRouting;
     std::array<AnalogSynthEngine::Config, Sf2Engine::layerCount> analogRouting;
     std::array<HammondEngine::Config, Sf2Engine::layerCount> hammondRouting;
+    std::array<ElectricPianoEngine::Config, Sf2Engine::layerCount> pianoRouting {};
+    for(auto& c:pianoRouting)c.routing.enabled=false;
     const auto activeLayers = activeLayerCount();
     for (int i = 0; i < activeLayers; ++i)
         nordMorphStates[(size_t) i].advance(buffer.getNumSamples(), getSampleRate());
@@ -1088,7 +1092,7 @@ void ClassicPlayerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         else if (type == LayerType::analog)
             layerGain *= juce::Decibels::decibelsToGain(-6.0f);
         if (type == LayerType::sf2 || type == LayerType::nord || type == LayerType::nordSample || type == LayerType::nordOrgan || type == LayerType::analog
-            || type == LayerType::hammond || type == LayerType::dx7)
+            || type == LayerType::hammond || type == LayerType::electricPiano || type == LayerType::dx7)
             layerGain *= juce::Decibels::decibelsToGain(
                 realtime.PreGainDb->load(std::memory_order_relaxed));
         config.gain = layerGain;
@@ -1210,6 +1214,11 @@ void ClassicPlayerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         // turn every lead preset into a continuous theremin glide.
         analogConfig.routing.portamento = false;
         analogRouting[(size_t) i] = analogConfig;
+        pianoRouting[(size_t)i] = electricPianoLayerConfigs[(size_t)i];
+        pianoRouting[(size_t)i].routing = config;
+        pianoRouting[(size_t)i].routing.ignoreChannelVolumeCC7 = ccVolumeMapped;
+        pianoRouting[(size_t)i].routing.ignoreChannelVolumeCC11 = ccExpressionMapped;
+        pianoRouting[(size_t)i].routing.enabled = config.enabled && type == LayerType::electricPiano;
         auto hammond = hammondLayerConfigs[(size_t)i];
         hammond.routing = config;
         hammond.routing.enabled = config.enabled && type == LayerType::hammond;
@@ -1262,6 +1271,11 @@ void ClassicPlayerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         auto& stored = hammondLayerConfigs[(size_t) i];
         stored.leslie = after.leslie; stored.preset = after.preset; stored.learning = after.learning;
         stored.level = after.level; stored.bars = after.bars; stored.cc = after.cc; stored.channel = after.channel;
+    }
+    electricPianoEngine.process(buffer, midi, pianoRouting, &routedMidiBuffers);
+    for(int i=0;i<activeLayers;++i)if(layerType(i)==LayerType::electricPiano){
+        auto& stored=electricPianoLayerConfigs[(size_t)i];const auto& live=pianoRouting[(size_t)i];
+        stored.controls=live.controls;stored.cc=live.cc;stored.channel=live.channel;stored.learning=live.learning;
     }
     nordOrganEngine.process(buffer, midi, nordOrganRouting, &routedMidiBuffers);
     // MIDI morphs take effect on the next render block, never before their
@@ -1901,7 +1915,7 @@ juce::Result ClassicPlayerAudioProcessor::loadSoundFont(int layer, const juce::F
     {
         externalInstruments[(size_t) layer].unload();
         analogSynthEngine.unload(layer);
-        hammondEngine.unload(layer);
+        hammondEngine.unload(layer); electricPianoEngine.unload(layer);
         nordLoaded[(size_t) layer].store(false, std::memory_order_release);
         sampleEngine.unload(layer);
         nordSampleEngine.unload(layer);
@@ -1937,7 +1951,7 @@ juce::Result ClassicPlayerAudioProcessor::loadNordPiano(int layer, const juce::F
     externalInstruments[(size_t) layer].unload();
     nordSampleEngine.unload(layer);
     analogSynthEngine.unload(layer);
-    hammondEngine.unload(layer);
+    hammondEngine.unload(layer); electricPianoEngine.unload(layer);
     engine.unloadSoundFont(layer);
     dx7Engine.unload(layer);
     savedPaths[(size_t) layer] = file.getFullPathName();
@@ -1988,7 +2002,7 @@ juce::Result ClassicPlayerAudioProcessor::loadNordSample(int layer, const juce::
     nordLoaded[(size_t) layer].store(false, std::memory_order_release);
     dx7Engine.unload(layer);
     analogSynthEngine.unload(layer);
-    hammondEngine.unload(layer);
+    hammondEngine.unload(layer); electricPianoEngine.unload(layer);
     savedPaths[(size_t) layer] = file.getFullPathName();
     return juce::Result::ok();
 }
@@ -2286,7 +2300,7 @@ void ClassicPlayerAudioProcessor::stopLayerSounds(int layer)
     nordSampleEngine.stopLayerSounds(layer);
     dx7Engine.stopLayerSounds(layer);
     analogSynthEngine.unload(layer);
-    hammondEngine.unload(layer);
+    hammondEngine.unload(layer); electricPianoEngine.unload(layer);
     nordOrganEngine.unload(layer);
     switch (layerType(layer))
     {
@@ -2337,6 +2351,7 @@ float ClassicPlayerAudioProcessor::layerPeak(int layer) const
         case LayerType::nordOrgan: return nordOrganEngine.getLayerPeak(layer);
         case LayerType::dx7: return dx7Engine.getLayerPeak(layer);
         case LayerType::analog: return analogSynthEngine.getLayerPeak(layer);
+        case LayerType::electricPiano: return electricPianoEngine.getLayerPeak(layer);
         case LayerType::hammond: return hammondEngine.getLayerPeak(layer);
         case LayerType::drumPads: return drumPeaks[(size_t) layer].load(std::memory_order_relaxed);
         case LayerType::continuousPads: return continuousBanks[(size_t) layer]->peak();
@@ -2349,7 +2364,7 @@ ClassicPlayerAudioProcessor::LayerType ClassicPlayerAudioProcessor::layerType(in
 {
     if (!juce::isPositiveAndBelow(layer, Sf2Engine::layerCount)) return LayerType::sf2;
     const auto value = layerTypes[(size_t) layer].load(std::memory_order_relaxed);
-    return static_cast<LayerType>(juce::jlimit(0, 9, value));
+    return static_cast<LayerType>(juce::jlimit(0, 10, value));
 }
 
 void ClassicPlayerAudioProcessor::setLayerType(int layer, LayerType type)
@@ -2359,7 +2374,7 @@ void ClassicPlayerAudioProcessor::setLayerType(int layer, LayerType type)
 
     const juce::ScopedLock callbackLock(getCallbackLock());
     const auto previousType = layerType(layer);
-    if (type == LayerType::hammond && previousType != LayerType::hammond)
+    if ((type == LayerType::hammond || type == LayerType::electricPiano) && previousType != type)
     {
         const auto id = "layer" + juce::String(layer + 1) + "ModulationEnabled";
         if (auto* parameter = parameters.getParameter(id))
@@ -2370,7 +2385,7 @@ void ClassicPlayerAudioProcessor::setLayerType(int layer, LayerType type)
                 raw->store(parameter->convertFrom0to1(enabled));
         }
     }
-    else if (previousType == LayerType::hammond && type != LayerType::hammond)
+    else if ((previousType == LayerType::hammond || previousType == LayerType::electricPiano) && type != previousType)
     {
         const auto id = "layer" + juce::String(layer + 1) + "ModulationEnabled";
         if (auto* parameter = parameters.getParameter(id))
@@ -2380,6 +2395,14 @@ void ClassicPlayerAudioProcessor::setLayerType(int layer, LayerType type)
             if (auto* raw = parameters.getRawParameterValue(id))
                 raw->store(parameter->convertFrom0to1(disabled));
         }
+    }
+    if(previousType == LayerType::electricPiano && previousType != type) electricPianoEngine.unload(layer);
+    if(type == LayerType::electricPiano && previousType != type){
+        externalInstruments[(size_t)layer].unload();engine.unloadSoundFont(layer);
+        dx7Engine.unload(layer);analogSynthEngine.unload(layer);hammondEngine.unload(layer);
+        electricPianoEngine.unload(layer);electricPianoLayerConfigs[(size_t)layer]={};
+        savedPaths[(size_t)layer].clear();
+        auto config=engine.getConfig(layer);config.velocitySensitivityOff=false;config.polyphony=64;engine.setConfig(layer,config);
     }
     if (type != LayerType::nordOrgan) nordOrganEngine.unload(layer);
     if (type != LayerType::nordSample) nordSampleEngine.unload(layer);
@@ -2396,7 +2419,7 @@ void ClassicPlayerAudioProcessor::setLayerType(int layer, LayerType type)
         engine.unloadSoundFont(layer);
         dx7Engine.unload(layer);
         analogSynthEngine.unload(layer);
-        hammondEngine.unload(layer);
+        hammondEngine.unload(layer); electricPianoEngine.unload(layer);
         savedPaths[(size_t) layer].clear();
     }
     if (type == LayerType::nordSample && previousType != LayerType::nordSample)
@@ -2407,7 +2430,7 @@ void ClassicPlayerAudioProcessor::setLayerType(int layer, LayerType type)
         sampleEngine.unload(layer);
         dx7Engine.unload(layer);
         analogSynthEngine.unload(layer);
-        hammondEngine.unload(layer);
+        hammondEngine.unload(layer); electricPianoEngine.unload(layer);
         savedPaths[(size_t) layer].clear();
     }
     if (type == LayerType::nordOrgan && previousType != LayerType::nordOrgan)
@@ -2419,7 +2442,7 @@ void ClassicPlayerAudioProcessor::setLayerType(int layer, LayerType type)
         nordLoaded[(size_t)layer].store(false, std::memory_order_release);
         dx7Engine.unload(layer);
         analogSynthEngine.unload(layer);
-        hammondEngine.unload(layer);
+        hammondEngine.unload(layer); electricPianoEngine.unload(layer);
         nordOrganLayerConfigs[(size_t)layer] = NordOrganEngine::Config{};
         savedPaths[(size_t)layer].clear();
     }
@@ -2428,7 +2451,7 @@ void ClassicPlayerAudioProcessor::setLayerType(int layer, LayerType type)
     {
         continuousPads(layer).restore({}, true);
         externalInstruments[(size_t)layer].unload();engine.unloadSoundFont(layer);
-        dx7Engine.unload(layer);analogSynthEngine.unload(layer);hammondEngine.unload(layer);
+        dx7Engine.unload(layer);analogSynthEngine.unload(layer);hammondEngine.unload(layer); electricPianoEngine.unload(layer);
         savedPaths[(size_t)layer].clear();
     }
     if (previousType == LayerType::hammond && type != LayerType::hammond) hammondEngine.unload(layer);
@@ -2440,7 +2463,7 @@ void ClassicPlayerAudioProcessor::setLayerType(int layer, LayerType type)
         engine.setConfig(layer, config);
         setLayerReleaseControl(layer, 0.0f);
         externalInstruments[(size_t)layer].unload(); engine.unloadSoundFont(layer);
-        dx7Engine.unload(layer); analogSynthEngine.unload(layer); hammondEngine.unload(layer);
+        dx7Engine.unload(layer); analogSynthEngine.unload(layer); hammondEngine.unload(layer); electricPianoEngine.unload(layer);
         savedPaths[(size_t)layer].clear(); hammondLayerConfigs[(size_t)layer] = HammondEngine::Config{};
         const auto prefix = "layer" + juce::String(layer + 1);
         if(auto* p = parameters.getParameter(prefix + "Reverb")) p->setValueNotifyingHost(p->convertTo0to1(18.f));
@@ -2460,7 +2483,7 @@ void ClassicPlayerAudioProcessor::setLayerType(int layer, LayerType type)
         engine.unloadSoundFont(layer);
         dx7Engine.unload(layer);
         analogSynthEngine.unload(layer);
-    hammondEngine.unload(layer);
+    hammondEngine.unload(layer); electricPianoEngine.unload(layer);
         savedPaths[(size_t) layer].clear();
         setAnalogSynthConfig(layer, AnalogBrowserPresets::config(0, engine.getConfig(layer)));
     }
@@ -2471,7 +2494,7 @@ void ClassicPlayerAudioProcessor::setLayerType(int layer, LayerType type)
         engine.unloadSoundFont(layer);
         dx7Engine.unload(layer);
         analogSynthEngine.unload(layer);
-    hammondEngine.unload(layer);
+    hammondEngine.unload(layer); electricPianoEngine.unload(layer);
         savedPaths[(size_t) layer].clear();
         auto config = engine.getConfig(layer);
         config.enabled = true;
@@ -2491,7 +2514,7 @@ juce::Result ClassicPlayerAudioProcessor::loadDx7(int layer, const juce::File& f
     externalInstruments[(size_t) layer].unload();
     engine.unloadSoundFont(layer);
     analogSynthEngine.unload(layer);
-    hammondEngine.unload(layer);
+    hammondEngine.unload(layer); electricPianoEngine.unload(layer);
     const auto result = dx7Engine.loadSysEx(layer, file);
     if (result.wasOk())
     {
@@ -2658,9 +2681,10 @@ bool ClassicPlayerAudioProcessor::addLayer(LayerType type)
             nordSampleEngine.unload(count);
             dx7Engine.unload(count);
             analogSynthEngine.unload(count);
-            hammondEngine.unload(count);
+            hammondEngine.unload(count); electricPianoEngine.unload(count);
             analogLayerConfigs[(size_t) count] = AnalogSynthEngine::Config{};
             hammondLayerConfigs[(size_t) count] = HammondEngine::Config{};
+            electricPianoLayerConfigs[(size_t) count] = {};
             nordOrganLayerConfigs[(size_t) count] = NordOrganEngine::Config{};
             continuousPads(count).restore({});
             savedPaths[(size_t) count].clear();
@@ -2788,6 +2812,7 @@ bool ClassicPlayerAudioProcessor::removeLayer(int layer)
         const auto sourceConfig = engine.getConfig(source);
         const auto sourceAnalogConfig = analogLayerConfigs[(size_t) source];
         const auto sourceHammondConfig = hammondLayerConfigs[(size_t)source];
+        const auto sourcePianoConfig = electricPianoLayerConfigs[(size_t)source];
         const auto sourceNordOrganConfig = nordOrganLayerConfigs[(size_t)source];
         const auto sourceSavedPath = savedPaths[(size_t) source];
         const auto sourceMidiDevice = layerMidiDeviceIds[(size_t) source];
@@ -2803,7 +2828,7 @@ bool ClassicPlayerAudioProcessor::removeLayer(int layer)
         nordSampleEngine.unload(destination);
         dx7Engine.unload(destination);
         analogSynthEngine.unload(destination);
-        hammondEngine.unload(destination);
+        hammondEngine.unload(destination); electricPianoEngine.unload(destination);
         nordOrganEngine.unload(destination);
 
         // Compacting layers must not read the instruments again: hand the already decoded / loaded ones over.
@@ -2844,6 +2869,8 @@ bool ClassicPlayerAudioProcessor::removeLayer(int layer)
         hammondLayerConfigs[(size_t)destination] = restoredType == LayerType::hammond ? sourceHammondConfig : HammondEngine::Config{};
         hammondLayerConfigs[(size_t)destination].routing = sourceConfig;
         hammondLayerConfigs[(size_t)destination].learning = -1;
+        electricPianoLayerConfigs[(size_t)destination] = sourcePianoConfig;
+        electricPianoLayerConfigs[(size_t)destination].learning = -1;
         nordOrganLayerConfigs[(size_t)destination] = restoredType == LayerType::nordOrgan
             ? sourceNordOrganConfig : NordOrganEngine::Config{};
         nordOrganLayerConfigs[(size_t)destination].routing = sourceConfig;
@@ -2891,7 +2918,7 @@ bool ClassicPlayerAudioProcessor::removeLayer(int layer)
     nordSampleEngine.unload(last);
     dx7Engine.unload(last);
     analogSynthEngine.unload(last);
-    hammondEngine.unload(last);
+    hammondEngine.unload(last); electricPianoEngine.unload(last);
     nordOrganEngine.unload(last);
     auto disabled = engine.getConfig(last);
     disabled.enabled = false;
@@ -2901,6 +2928,7 @@ bool ClassicPlayerAudioProcessor::removeLayer(int layer)
     savedSf2Programs[(size_t) last] = 0;
     analogLayerConfigs[(size_t) last] = AnalogSynthEngine::Config{};
     hammondLayerConfigs[(size_t)last] = HammondEngine::Config{};
+    electricPianoLayerConfigs[(size_t)last] = {};
     nordOrganLayerConfigs[(size_t)last] = NordOrganEngine::Config{};
     layerMidiDeviceIds[(size_t) last].clear();
     layerTypes[(size_t) last].store(static_cast<int>(LayerType::sf2), std::memory_order_relaxed);
@@ -3332,6 +3360,9 @@ void ClassicPlayerAudioProcessor::resetMidiLearn(int layer)
 {
     if (!juce::isPositiveAndBelow(layer, Sf2Engine::layerCount)) return;
 
+    const juce::ScopedLock callbackLock(getCallbackLock());
+    auto& piano=electricPianoLayerConfigs[(size_t)layer];
+    piano.cc.fill(-1);piano.channel.fill(0);piano.learning=-1;
     for (int target = 0; target < learnTargetCount; ++target)
     {
         learnedCCs[(size_t) layer][(size_t) target].store(-1, std::memory_order_relaxed);
@@ -4153,7 +4184,7 @@ void ClassicPlayerAudioProcessor::loadNordBundleProgram(const juce::File& folder
                 {
                     sampleEngine.unload(i); nordSampleEngine.unload(i);
                     engine.unloadSoundFont(i); dx7Engine.unload(i);
-                    analogSynthEngine.unload(i); hammondEngine.unload(i); nordOrganEngine.unload(i);
+                    analogSynthEngine.unload(i); hammondEngine.unload(i); electricPianoEngine.unload(i); nordOrganEngine.unload(i);
                     externalInstruments[size_t(i)].unload();
                     nordLoaded[size_t(i)].store(false); savedPaths[size_t(i)].clear();
                     auto routing = engine.getConfig(i); routing.enabled = false; engine.setConfig(i, routing);
@@ -5094,6 +5125,7 @@ void ClassicPlayerAudioProcessor::stopAllSoundsBeforeProgramChange()
     dx7Engine.stopAllSounds();
     analogSynthEngine.stopAllSounds();
     hammondEngine.stopAllSounds();
+    electricPianoEngine.stopAllSounds();
     nordOrganEngine.stopAllSounds();
     for (auto& instrument : externalInstruments)
         instrument.stopAllSounds();
@@ -5432,12 +5464,12 @@ juce::Result ClassicPlayerAudioProcessor::loadLayerPreset(int destinationLayer,
     for (int child = destinationState.getNumChildren(); --child >= 0;)
     {
         const auto item = destinationState.getChild(child);
-        if ((item.hasType("Hammond") || item.hasType("ContinuousPads"))
+        if ((item.hasType("ElectricPiano") || item.hasType("Hammond") || item.hasType("ContinuousPads"))
             && (int) item.getProperty("layer", -1) == destinationLayer)
             destinationState.removeChild(child, nullptr);
     }
     for (const auto& sourceChild : sourceState)
-        if ((sourceChild.hasType("Hammond") || sourceChild.hasType("ContinuousPads"))
+        if ((sourceChild.hasType("ElectricPiano") || sourceChild.hasType("Hammond") || sourceChild.hasType("ContinuousPads"))
             && (int) sourceChild.getProperty("layer", -1) == sourceLayer)
         {
             auto copy = sourceChild.createCopy();
@@ -5652,9 +5684,10 @@ void ClassicPlayerAudioProcessor::getStateInformation(juce::MemoryBlock& destina
         state.setProperty("lowPassHz" + juce::String(i), config.lowPassHz, nullptr);
         state.setProperty("midiDevice" + juce::String(i), layerMidiDevice(i), nullptr);
         for(int child = state.getNumChildren(); --child >= 0;)
-            if((state.getChild(child).hasType("Hammond") || state.getChild(child).hasType("NordOrgan"))
+            if((state.getChild(child).hasType("ElectricPiano") || state.getChild(child).hasType("Hammond") || state.getChild(child).hasType("NordOrgan"))
                 && (int)state.getChild(child).getProperty("layer",-1)==i)
                 state.removeChild(child,nullptr);
+        state.addChild(ElectricPianoEngine::save(electricPianoLayerConfigs[(size_t)i],i),-1,nullptr);
         state.addChild(HammondEngine::save(hammondLayerConfigs[(size_t)i],i),-1,nullptr);
         state.addChild(NordOrganEngine::save(nordOrganLayerConfigs[(size_t)i], i), -1, nullptr);
         const auto& analog = analogLayerConfigs[(size_t) i];
@@ -5789,7 +5822,7 @@ void ClassicPlayerAudioProcessor::setStateInformation(const void* data, int size
                 static_cast<int>(state.getProperty("activeLayers", Sf2Engine::defaultLayerCount)));
             for (int i = 0; i < layerCountToRestore; ++i)
             {
-                auto savedType = juce::jlimit(0, 9, static_cast<int>(state.getProperty(
+                auto savedType = juce::jlimit(0, 10, static_cast<int>(state.getProperty(
                     "layerType" + juce::String(i + 1), static_cast<int>(LayerType::sf2))));
                 if (savedType == static_cast<int>(LayerType::vst))
                     savedType = static_cast<int>(LayerType::sf2);
@@ -6029,7 +6062,7 @@ void ClassicPlayerAudioProcessor::setStateInformation(const void* data, int size
                 {
                     juce::ValueTree modulationState("PARAM");
                     modulationState.setProperty("id", modulationId, nullptr);
-                    modulationState.setProperty("value", type == static_cast<int>(LayerType::hammond) ? 1.0f : 0.0f, nullptr);
+                    modulationState.setProperty("value", (type == static_cast<int>(LayerType::hammond) || type == static_cast<int>(LayerType::electricPiano)) ? 1.0f : 0.0f, nullptr);
                     state.addChild(modulationState, -1, nullptr);
                 }
 
@@ -6142,7 +6175,7 @@ void ClassicPlayerAudioProcessor::setStateInformation(const void* data, int size
             }
             for (int i = 0; i < Sf2Engine::layerCount; ++i)
             {
-                auto savedType = juce::jlimit(0, 9, static_cast<int>(state.getProperty(
+                auto savedType = juce::jlimit(0, 10, static_cast<int>(state.getProperty(
                     "layerType" + juce::String(i + 1), static_cast<int>(LayerType::sf2))));
                 // Programs created by older releases may contain VST layers.
                 // They are restored as empty SF2 layers rather than loading a
@@ -6248,7 +6281,11 @@ void ClassicPlayerAudioProcessor::setStateInformation(const void* data, int size
                         }
                     }
                 }
-                hammondEngine.unload(i);
+                hammondEngine.unload(i); electricPianoEngine.unload(i);
+                electricPianoLayerConfigs[(size_t)i] = {};
+                for(const auto& child:state)
+                    if(child.hasType("ElectricPiano") && (int)child.getProperty("layer",-1)==i)
+                        electricPianoLayerConfigs[(size_t)i]=ElectricPianoEngine::restore(child);
                 hammondLayerConfigs[(size_t)i] = HammondEngine::Config{};
                 for(const auto child : state)
                     if(child.hasType("Hammond") && (int)child.getProperty("layer",-1)==i)
@@ -6541,7 +6578,7 @@ void ClassicPlayerAudioProcessor::setStateInformation(const void* data, int size
                     externalInstruments[(size_t) i].unload();
                     dx7Engine.unload(i);
                     analogSynthEngine.unload(i);
-    hammondEngine.unload(i);
+    hammondEngine.unload(i); electricPianoEngine.unload(i);
                     nordOrganEngine.unload(i);
                     analogLayerConfigs[(size_t) i] = AnalogSynthEngine::Config{};
                     nordOrganLayerConfigs[(size_t)i] = NordOrganEngine::Config{};
@@ -6727,4 +6764,16 @@ void ClassicPlayerAudioProcessor::setNordOrganConfig(int layer,
     for (auto& drawbar : validated.drawbars) drawbar = juce::jlimit(0, 8, drawbar);
     validated.routing = engine.getConfig(layer);
     nordOrganLayerConfigs[(size_t)layer] = validated;
+}
+
+ElectricPianoEngine::Config ClassicPlayerAudioProcessor::electricPianoConfig(int layer) const
+{
+    const juce::ScopedLock lock(getCallbackLock());
+    return juce::isPositiveAndBelow(layer,Sf2Engine::layerCount)?electricPianoLayerConfigs[(size_t)layer]:ElectricPianoEngine::Config{};
+}
+void ClassicPlayerAudioProcessor::setElectricPianoConfig(int layer,const ElectricPianoEngine::Config& c)
+{
+    const juce::ScopedLock lock(getCallbackLock());
+    if(juce::isPositiveAndBelow(layer,Sf2Engine::layerCount)&&layerType(layer)==LayerType::electricPiano)
+        electricPianoLayerConfigs[(size_t)layer]=ElectricPianoEngine::validated(c);
 }

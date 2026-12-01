@@ -315,6 +315,7 @@ private:
         void showLayerEditor();
         void showAnalogSynthEditor();
         void showHammondEditor();
+        void showElectricPianoEditor();
         void showNordOrganEditor();
         void showDx7Editor();
         void showQuickPresetMenu();

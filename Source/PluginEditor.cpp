@@ -3,6 +3,7 @@
 #include "AnalogEditorPanel.h"
 #include "AnalogBrowserPresets.h"
 #include "HammondEditorPanel.h"
+#include "ElectricPianoEditorPanel.h"
 #include "Dx7VoiceEditorPanel.h"
 #include "NordFaceplate.h"
 #include "LicenseVerifier.h"
@@ -7317,6 +7318,7 @@ ClassicPlayerAudioProcessorEditor::LayerStrip::LayerStrip(
     editButton.setTooltip("Mostrar ou ocultar os controles desta layer");
     editButton.onClick = [this]
     {
+        if(processor.layerType(index)==ClassicPlayerAudioProcessor::LayerType::electricPiano){showElectricPianoEditor();return;}
         if(processor.layerType(index)==ClassicPlayerAudioProcessor::LayerType::hammond){showHammondEditor();return;}
         if(processor.layerType(index)==ClassicPlayerAudioProcessor::LayerType::nordOrgan){showNordOrganEditor();return;}
         if (processor.layerType(index) == ClassicPlayerAudioProcessor::LayerType::analog)
@@ -7341,6 +7343,7 @@ ClassicPlayerAudioProcessorEditor::LayerStrip::LayerStrip(
     externalInstrumentButton.onClick = [this] { chooseExternalInstrument(); };
     dx7Button.onClick = [this]
     {
+        if(processor.layerType(index)==ClassicPlayerAudioProcessor::LayerType::electricPiano){showElectricPianoEditor();return;}
         if(processor.layerType(index)==ClassicPlayerAudioProcessor::LayerType::hammond){showHammondEditor();return;}
         if(processor.layerType(index)==ClassicPlayerAudioProcessor::LayerType::nordOrgan){showNordOrganEditor();return;}
         if (processor.layerType(index) == ClassicPlayerAudioProcessor::LayerType::analog)
@@ -8072,6 +8075,7 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::saveLayerPreset()
         case ClassicPlayerAudioProcessor::LayerType::nordOrgan: typeName = "Nord Organ"; break;
         case ClassicPlayerAudioProcessor::LayerType::dx7: typeName = "DX7"; break;
         case ClassicPlayerAudioProcessor::LayerType::analog: typeName = "Moog"; break;
+        case ClassicPlayerAudioProcessor::LayerType::electricPiano: typeName = "Classic Rhodes"; break;
         case ClassicPlayerAudioProcessor::LayerType::hammond: typeName = "Hammond"; break;
         default: break;
     }
@@ -8631,10 +8635,12 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::showChorusEditor()
     const auto type = processor.layerType(index);
     if (type != ClassicPlayerAudioProcessor::LayerType::dx7
         && type != ClassicPlayerAudioProcessor::LayerType::sf2
-        && type != ClassicPlayerAudioProcessor::LayerType::hammond) return;
+        && type != ClassicPlayerAudioProcessor::LayerType::hammond
+        && type != ClassicPlayerAudioProcessor::LayerType::electricPiano) return;
     const auto prefix = "layer" + juce::String(index + 1);
     if (type == ClassicPlayerAudioProcessor::LayerType::sf2
-        || type == ClassicPlayerAudioProcessor::LayerType::hammond)
+        || type == ClassicPlayerAudioProcessor::LayerType::hammond
+        || type == ClassicPlayerAudioProcessor::LayerType::electricPiano)
     {
         auto* dialog = new LayerEditorWindow(
             type == ClassicPlayerAudioProcessor::LayerType::hammond
@@ -9299,7 +9305,7 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::paint(juce::Graphics& g)
                   : type == ClassicPlayerAudioProcessor::LayerType::nord ? "Nord"
                   : type == ClassicPlayerAudioProcessor::LayerType::nordSample ? "Nord"
                   : type == ClassicPlayerAudioProcessor::LayerType::dx7 ? "DX7"
-                  : type == ClassicPlayerAudioProcessor::LayerType::hammond ? "Hammond"
+                  : type == ClassicPlayerAudioProcessor::LayerType::electricPiano ? "Classic Rhodes" : type == ClassicPlayerAudioProcessor::LayerType::hammond ? "Hammond"
                   : type == ClassicPlayerAudioProcessor::LayerType::analog ? "Moog Analog"
                   : type == ClassicPlayerAudioProcessor::LayerType::vst ? "Synth"
                   : "Efeitos";
@@ -9313,6 +9319,7 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::paint(juce::Graphics& g)
             case ClassicPlayerAudioProcessor::LayerType::nord: tag = "NPNO"; break;
             case ClassicPlayerAudioProcessor::LayerType::nordSample: tag = "NSMP"; break;
             case ClassicPlayerAudioProcessor::LayerType::dx7: tag = "DX7"; break;
+            case ClassicPlayerAudioProcessor::LayerType::electricPiano: tag = "Classic Rhodes"; break;
             case ClassicPlayerAudioProcessor::LayerType::hammond: tag = "HAMMOND"; break;
             case ClassicPlayerAudioProcessor::LayerType::analog: tag = "MOOG"; break;
             case ClassicPlayerAudioProcessor::LayerType::nordOrgan: tag = "NORD ORGAN"; break;
@@ -9674,6 +9681,7 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::updateSourceTypeVisibility()
     const auto isVst = type == ClassicPlayerAudioProcessor::LayerType::vst;
     const auto isDx7 = type == ClassicPlayerAudioProcessor::LayerType::dx7;
     const auto isAnalog = type == ClassicPlayerAudioProcessor::LayerType::analog;
+    const auto isElectricPiano = type == ClassicPlayerAudioProcessor::LayerType::electricPiano;
     const auto isHammond = type == ClassicPlayerAudioProcessor::LayerType::hammond;
     const auto isNordOrgan = type == ClassicPlayerAudioProcessor::LayerType::nordOrgan;
     const auto isDrumPads = type == ClassicPlayerAudioProcessor::LayerType::drumPads || type == ClassicPlayerAudioProcessor::LayerType::continuousPads;
@@ -9727,8 +9735,9 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::updateSourceTypeVisibility()
     externalInstrumentBox.setVisible(isVst && processor.supportsExternalInstruments());
     externalInstrumentButton.setVisible(isVst && processor.supportsExternalInstruments());
     openExternalEditorButton.setVisible(isVst && processor.supportsExternalInstruments());
-    dx7Button.setVisible(isDx7 || isAnalog || isHammond || isNordOrgan);
+    dx7Button.setVisible(isDx7 || isAnalog || isHammond || isNordOrgan || isElectricPiano);
     if (isNordOrgan) dx7Button.setButtonText("ABRIR NORD ORGAN");
+    else if (isElectricPiano) dx7Button.setButtonText("ABRIR CLASSIC RHODES");
     else if (isHammond) dx7Button.setButtonText("ABRIR HAMMOND");
     else if (isAnalog) dx7Button.setButtonText("EDITAR MOOG");
     else dx7Button.setButtonText("IMPORTAR DX7");
@@ -9746,7 +9755,7 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::updateSourceTypeVisibility()
     sourceSummary.setText(fileLabel.getText().isNotEmpty()
                               ? fileLabel.getText()
                               : (isSf2 ? "SF2" : isNord ? "NORD PIANO" : isNordSample ? "NORD SAMPLE" : isDx7 ? "DX7" : isAnalog ? "CLASSIC KEYS ANALOG"
-                                                   : isHammond ? "HAMMOND" : isNordOrgan ? "NORD ORGAN" : isVst ? "VST" : "DRUM PADS"),
+                                                   : isElectricPiano ? "Classic Rhodes" : isHammond ? "HAMMOND" : isNordOrgan ? "NORD ORGAN" : isVst ? "VST" : "DRUM PADS"),
                           juce::dontSendNotification);
     if (isDrumPads)
     {
@@ -9796,6 +9805,7 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::updateSourceTypeVisibility()
     }
     sourceSummary.setVisible(false);
     fileLabel.setVisible(true);
+    if (isElectricPiano) fileLabel.setText("Classic Rhodes",juce::dontSendNotification);
     if (isHammond) fileLabel.setText(localizedUiText("HAMMOND", activeUiLanguage.load()), juce::dontSendNotification);
     if (isAnalog)
         fileLabel.setText(localizedUiText("CLASSIC KEYS ANALOG", activeUiLanguage.load()), juce::dontSendNotification);
@@ -10079,7 +10089,7 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::refresh()
     const auto externalName = processor.externalInstrumentName(index);
     const auto dx7Name = processor.dx7PatchName(index);
     dx7Button.setButtonText(type == ClassicPlayerAudioProcessor::LayerType::analog
-                                 ? "ABRIR CLASSIC KEYS ANALOG" : type == ClassicPlayerAudioProcessor::LayerType::hammond ? "ABRIR HAMMOND" : "IMPORTAR DX7");
+                                 ? "ABRIR CLASSIC KEYS ANALOG" : type == ClassicPlayerAudioProcessor::LayerType::electricPiano ? "ABRIR CLASSIC RHODES" : type == ClassicPlayerAudioProcessor::LayerType::hammond ? "ABRIR HAMMOND" : "IMPORTAR DX7");
     if (type == ClassicPlayerAudioProcessor::LayerType::sf2
         || type == ClassicPlayerAudioProcessor::LayerType::nord
         || type == ClassicPlayerAudioProcessor::LayerType::nordSample)
@@ -10102,7 +10112,7 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::refresh()
                             || type == ClassicPlayerAudioProcessor::LayerType::nordSample) ? path.isNotEmpty()
         : type == ClassicPlayerAudioProcessor::LayerType::vst ? externalName.isNotEmpty()
         : type == ClassicPlayerAudioProcessor::LayerType::dx7 ? processor.hasDx7(index)
-        : type == ClassicPlayerAudioProcessor::LayerType::hammond
+        : type == ClassicPlayerAudioProcessor::LayerType::electricPiano || type == ClassicPlayerAudioProcessor::LayerType::hammond
             || type == ClassicPlayerAudioProcessor::LayerType::nordOrgan
             || processor.hasAnalogSynth(index);
     const auto sourceLabel = type == ClassicPlayerAudioProcessor::LayerType::sf2
@@ -10120,7 +10130,7 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::refresh()
             : type == ClassicPlayerAudioProcessor::LayerType::dx7
                 ? (dx7Name.isNotEmpty() ? dx7Name
                                         : localizedUiText("Sem DX7", activeUiLanguage.load()))
-                : type == ClassicPlayerAudioProcessor::LayerType::hammond
+                : type == ClassicPlayerAudioProcessor::LayerType::electricPiano ? "Classic Rhodes" : type == ClassicPlayerAudioProcessor::LayerType::hammond
                     ? "HAMMOND" : type == ClassicPlayerAudioProcessor::LayerType::nordOrgan
                         ? "NORD ORGAN" : "CLASSIC KEYS ANALOG";
     fileLabel.setText(sourceLabel, juce::dontSendNotification);
@@ -10535,6 +10545,7 @@ ClassicPlayerAudioProcessorEditor::ClassicPlayerAudioProcessorEditor(
         menu.addItem(1, localizedUiText("Layer SF2 (.sf2)", uiLanguage));
         menu.addItem(3, localizedUiText("Layer DX7 (.syx)", uiLanguage));
         menu.addItem(6, localizedUiText("Hammond", uiLanguage));
+        menu.addItem(9, "Classic Rhodes");
         menu.addItem(4, localizedUiText("Moog", uiLanguage));
         menu.addItem(5, localizedUiText("Layer Drum Pads (8)", uiLanguage));
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&addLayerButton),
@@ -10547,6 +10558,7 @@ ClassicPlayerAudioProcessorEditor::ClassicPlayerAudioProcessorEditor(
                                 : choice == 4 ? ClassicPlayerAudioProcessor::LayerType::analog
                                 : choice == 6 ? ClassicPlayerAudioProcessor::LayerType::hammond
                                 : choice == 7 ? ClassicPlayerAudioProcessor::LayerType::continuousPads
+                                : choice == 9 ? ClassicPlayerAudioProcessor::LayerType::electricPiano
                                 : choice == 8 ? ClassicPlayerAudioProcessor::LayerType::nordSample
                                               : ClassicPlayerAudioProcessor::LayerType::drumPads;
                 safeThis->addLayer(type);
@@ -13872,6 +13884,169 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::showHammondEditor()
     };
     const juce::Component::SafePointer<LayerStrip> safe(this);
     auto* window=new Window(createHammondEditorContent(processor, index,
+        [safe] { if (safe != nullptr) safe->showReverbEditor(); },
+        [safe] { if (safe != nullptr) safe->showCompressorEditor(); },
+        [safe] { if (safe != nullptr) safe->showChorusEditor(); },
+        [safe] { if (safe != nullptr) safe->showEqEditor(); },
+        [safe] { if (safe != nullptr) safe->saveLayerPreset(); },
+        [safe] { if (safe != nullptr) safe->loadLayerPreset(); }), this);
+    window->enterModalState(true,juce::ModalCallbackFunction::create([safe](int){if(safe!=nullptr)safe->refresh();}),true);
+}
+std::unique_ptr<juce::Component> createElectricPianoEditorContent(ClassicPlayerAudioProcessor& processor,
+                                                             int index,
+                                                             std::function<void()> reverbCallback,
+                                                             std::function<void()> compressorCallback,
+                                                             std::function<void()> chorusCallback,
+                                                             std::function<void()> eqCallback,
+                                                             std::function<void()> saveLayerCallback,
+                                                             std::function<void()> loadLayerCallback)
+{
+    class Content final : public juce::Component
+    {
+    public:
+        Content()
+        {
+            heading.setText(juce::String::fromUTF8("PIANO ELÉTRICO · TIMBRE · BARK · LESLIE"),
+                            juce::dontSendNotification);
+            heading.setJustificationType(juce::Justification::centred);
+            heading.setColour(juce::Label::textColourId,juce::Colour(text));
+            addAndMakeVisible(heading);
+        }
+        void add(juce::Component* child,int height)
+        {
+            children.add(child);heights.push_back(height);addAndMakeVisible(child);
+        }
+        void paint(juce::Graphics& g) override
+        {
+            g.fillAll(juce::Colour(panel));
+            paintHeaderRibbon(g, { 4.0f, 0.0f, 180.0f, 38.0f });
+            paintHeaderRibbon(g, { (float)getWidth() - 184.0f, 0.0f, 180.0f, 38.0f });
+            for (auto* child : children)
+                paintControlCard(g, child->getBoundsInParent().toFloat().expanded(2.0f, 1.0f));
+        }
+        void resized() override
+        {
+            heading.setBounds(12,1,getWidth()-24,24);
+            int desiredHeight = 28;
+            for (const auto h : heights) desiredHeight += h + 2;
+            const auto scale = juce::jmin(1.0f, (float)getHeight() / (float)desiredHeight);
+            const auto logicalWidth = juce::roundToInt(getWidth() / scale);
+            int y = 28;
+            for (int i = 0; i < children.size(); ++i)
+            {
+                children[i]->setTransform(juce::AffineTransform());
+                children[i]->setBounds(12, y, logicalWidth - 24, heights[(size_t)i]);
+                children[i]->setTransform(juce::AffineTransform::scale(scale));
+                y += heights[(size_t)i] + 2;
+            }
+        }
+        juce::OwnedArray<juce::Component> children;
+        std::vector<int> heights;
+        juce::Label heading;
+    };
+    auto content=std::make_unique<Content>();
+    content->add(new ElectricPianoEditorPanel(processor,index),300);
+    content->add(new EngineProgramSavePanel(processor,index,"Classic Rhodes"),25);
+    content->add(new LayerPresetFilePanel(std::move(saveLayerCallback),
+                                          std::move(loadLayerCallback)),25);
+    content->add(new LayerRoutingEditorPanel(processor,index),156);
+    const auto prefix="layer"+juce::String(index+1);
+    const auto value=[&processor,prefix](const char* name){return processor.parameters.getRawParameterValue(prefix+name)->load();};
+    auto* common=new KnobEditorPanel({
+        {"VOLUME",value("Gain"),0,100,1,0},
+        {"RELEASE",value("Release"),0,100,1,0},{"CUTOFF",value("Cutoff"),0,100,1,0},
+        {"REVERB",value("Reverb"),0,100,1,0},{"COMP",value("Comp"),0,100,1,0},
+        {"GAIN MOTOR dB",value("PreGainDb"),-18,18,0.1f,1}},6);
+    const std::array<const char*,6> commonParameterSuffixes {
+        "Gain","Release","Cutoff","Reverb","Comp","PreGainDb"
+    };
+    for(int control=0;control<(int)commonParameterSuffixes.size();++control)
+        common->bindParameter(control,processor.parameters,
+                              prefix+commonParameterSuffixes[(size_t)control]);
+    // This layout follows the available height, including each numeric field.
+    common->useCompactGrid(true);
+    content->add(common,76);
+    content->add(new LayerInputOptionsPanel(processor,index),32);
+    common->setOnValueChange([&processor,common,prefix]{
+        const std::array<const char*,6> names {"Gain","Release","Cutoff","Reverb","Comp","PreGainDb"};
+        for(int i=0;i<6;++i)if(auto* p=processor.parameters.getParameter(prefix+names[(size_t)i]))
+            p->setValueNotifyingHost(p->convertTo0to1(common->value(i)));
+    });
+    content->add(new SideBySideEditorPanel(
+        new LayerEffectButtons(std::move(reverbCallback), std::move(compressorCallback),
+                               {}, std::move(eqCallback)),
+        new LayerMidiLearnPanel(processor,index), 1032, 45), 45);
+    content->setSize(1060,708);
+    return content;
+}
+
+void ClassicPlayerAudioProcessorEditor::LayerStrip::showElectricPianoEditor()
+{
+    if(processor.layerType(index)!=ClassicPlayerAudioProcessor::LayerType::electricPiano)return;
+    if (dockCallback && dockCallback({}, {}, 880, true))
+    {
+        const juce::Component::SafePointer<LayerStrip> dockSafe(this);
+        auto content = createElectricPianoEditorContent(processor, index,
+            [dockSafe] { if (dockSafe != nullptr) dockSafe->showReverbEditor(); },
+            [dockSafe] { if (dockSafe != nullptr) dockSafe->showCompressorEditor(); },
+            [dockSafe] { if (dockSafe != nullptr) dockSafe->showChorusEditor(); },
+            [dockSafe] { if (dockSafe != nullptr) dockSafe->showEqEditor(); },
+            [dockSafe] { if (dockSafe != nullptr) dockSafe->saveLayerPreset(); },
+            [dockSafe] { if (dockSafe != nullptr) dockSafe->loadLayerPreset(); });
+        content->setSize(1060, 708);
+        dockCallback(layerTitle.getText(), { content.release() }, 1060, true);
+        return;
+    }
+    class Window final : public juce::DocumentWindow
+    {
+    public:
+        Window(std::unique_ptr<juce::Component> content, juce::Component* owner)
+            :DocumentWindow("Classic Rhodes",juce::Colour(panel),juce::DocumentWindow::closeButton)
+        {
+            setLookAndFeel(&classicLookAndFeel);
+            setUsingNativeTitleBar(true);
+            setContentOwned(content.release(),false);
+            auto& displays=juce::Desktop::getInstance().getDisplays();
+            const auto appBounds=owner!=nullptr&&owner->getTopLevelComponent()!=nullptr
+                ? owner->getTopLevelComponent()->getScreenBounds():juce::Rectangle<int>{};
+            const auto* display=appBounds.isEmpty()?displays.getPrimaryDisplay()
+                                                    :displays.getDisplayForRect(appBounds);
+            const auto screen=display!=nullptr?display->userArea.toNearestInt()
+                                               :juce::Rectangle<int>(0,0,1280,800);
+            const auto usable=screen.reduced(8);
+            const auto visibleAppBounds=appBounds.getIntersection(screen);
+            const auto centre=visibleAppBounds.isEmpty()?screen.getCentre()
+                                                        :visibleAppBounds.getCentre();
+            // Keep the SF2-sized editor on a notebook, but use the available
+            // desktop area for the larger controls shown in the reference.
+            const bool roomyDisplay = usable.getWidth() >= 1400 && usable.getHeight() >= 820;
+            const auto width=juce::jmax(1,juce::jmin(roomyDisplay ? 1180 : 982,usable.getWidth()));
+            const auto height=juce::jmax(1,juce::jmin(roomyDisplay ? 700 : 570,usable.getHeight()));
+            const auto x=juce::jlimit(usable.getX(),usable.getRight()-width,centre.x-width/2);
+            const auto y=juce::jlimit(usable.getY(),usable.getBottom()-height,centre.y-height/2);
+            setBounds(x,y,width,height);
+        }
+        ~Window() override { clearContentComponent();setLookAndFeel(nullptr); }
+        void resized() override
+        {
+            DocumentWindow::resized();
+            if(auto* content=getContentComponent())
+            {
+                const auto availableWidth = juce::jmax(1, getWidth() - 12);
+                const auto availableHeight = juce::jmax(1, getHeight() - 32);
+                const auto scale = juce::jmin((float) availableWidth / 1060.0f,
+                                              (float) availableHeight / 708.0f);
+                content->setTransform({});
+                content->setBounds(0, 0, 1060, 708);
+                content->setTransform(juce::AffineTransform::scale(scale).translated(
+                    ((float)availableWidth - 1060.0f * scale) * 0.5f,
+                    ((float)availableHeight - 708.0f * scale) * 0.5f));
+            }
+        }
+        void closeButtonPressed() override { exitModalState(0); }
+    };
+    const juce::Component::SafePointer<LayerStrip> safe(this);
+    auto* window=new Window(createElectricPianoEditorContent(processor, index,
         [safe] { if (safe != nullptr) safe->showReverbEditor(); },
         [safe] { if (safe != nullptr) safe->showCompressorEditor(); },
         [safe] { if (safe != nullptr) safe->showChorusEditor(); },

@@ -1,0 +1,50 @@
+#pragma once
+#include "Sf2Engine.h"
+#include "LayerEffects.h"
+#include "ElectricPiano/ElectricPiano.h"
+
+class ElectricPianoEngine
+{
+public:
+    static constexpr int layerCount = Sf2Engine::layerCount;
+    struct Config {
+        Sf2Engine::LayerConfig routing;
+        // Volume, release multiplier, brightness, bark and rotary (off/slow/fast).
+        std::array<float,5> controls { .75f, .5f, .65f, 0.f, 0.f };
+        std::array<int,5> cc {-1,-1,-1,-1,-1}, channel {};
+        int learning = -1;
+    };
+    static Config validated(Config);
+    static juce::ValueTree save(const Config&, int layer);
+    static Config restore(const juce::ValueTree&);
+    void prepare(double rate, int block);
+    void unload(int layer);
+    void stopAllSounds();
+    float getLayerPeak(int layer) const { return peaks[(size_t)layer].load(); }
+    void process(juce::AudioBuffer<float>&, const juce::MidiBuffer&,
+                 std::array<Config,layerCount>&,
+                 const std::array<juce::MidiBuffer,layerCount>* routed=nullptr);
+private:
+    struct Layer {
+        ep::ElectricPiano piano;
+        std::array<std::array<int,128>,16> notes {};
+        std::array<float,16> volume {}, expression {};
+        std::array<juce::SmoothedValue<float>,16> channelGain;
+        juce::SmoothedValue<float> gain, pan, level, brightness, drive, depth, speed;
+        std::vector<float> delay;
+        int position=0;
+        double phase=0;
+        std::array<float,2> lowpass {}, compressor {};
+        float tone=0;
+        LayerEqState eq;
+        NordLayerEffects effects;
+        LayerReverb reverb;
+        bool enabled=false, tailPending=false;
+        uint64_t quietSamples=0;
+    };
+    void message(int, const juce::MidiMessage&, Config&);
+    std::array<Layer,layerCount> layers;
+    std::array<std::atomic<float>,layerCount> peaks {};
+    juce::AudioBuffer<float> scratch, faders;
+    double sampleRate=48000;
+};

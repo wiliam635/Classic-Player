@@ -13,6 +13,7 @@
 #include "Dx7Engine.h"
 #include "AnalogSynthEngine.h"
 #include "HammondEngine.h"
+#include "ElectricPianoEngine.h"
 #include "NordOrganEngine.h"
 #include "ContinuousPadBank.h"
 #include "ExternalInstrumentHost.h"
@@ -49,7 +50,7 @@ public:
     void panic();
     // A source is chosen only when a new layer is created. The initial four
     // layers are SF2 by design.
-    enum class LayerType { sf2 = 0, vst, dx7, analog, drumPads, hammond, continuousPads, nord, nordSample, nordOrgan };
+    enum class LayerType { sf2 = 0, vst, dx7, analog, drumPads, hammond, continuousPads, nord, nordSample, nordOrgan, electricPiano };
     ContinuousPadBank& continuousPads(int layer) { return *continuousBanks[(size_t)layer]; }
     // Standalone pad strip (PADS mode): not tied to any layer.
     ContinuousPadBank& padStrip() { return padStripBank; }
@@ -172,6 +173,8 @@ public:
     void unloadDx7(int layer);
     bool hasDx7(int layer) const;
     bool hasAnalogSynth(int layer) const;
+    ElectricPianoEngine::Config electricPianoConfig(int layer) const;
+    void setElectricPianoConfig(int layer, const ElectricPianoEngine::Config&);
     HammondEngine::Config hammondConfig(int layer) const;
     void setHammondConfig(int layer, const HammondEngine::Config&);
     AnalogSynthEngine::Config analogSynthConfig(int layer) const;
@@ -537,6 +540,7 @@ private:
     Dx7Engine dx7Engine;
     AnalogSynthEngine analogSynthEngine;
     HammondEngine hammondEngine;
+    ElectricPianoEngine electricPianoEngine;
     NordOrganEngine nordOrganEngine;
     // Stored independently from the audio parameters so switching a source
     // never changes the layer routing, split or controller assignments.
@@ -549,6 +553,7 @@ private:
     std::array<Sf2Engine::LayerConfig, Sf2Engine::layerCount> dx7LayerConfigs {};
     std::array<AnalogSynthEngine::Config, Sf2Engine::layerCount> analogLayerConfigs {};
     std::array<HammondEngine::Config, Sf2Engine::layerCount> hammondLayerConfigs {};
+    std::array<ElectricPianoEngine::Config, Sf2Engine::layerCount> electricPianoLayerConfigs {};
     std::array<NordOrganEngine::Config, Sf2Engine::layerCount> nordOrganLayerConfigs {};
     std::array<std::atomic<float>, Sf2Engine::layerCount> externalPeaks {};
     std::array<int, Sf2Engine::layerCount> lastExternalPortamento {};

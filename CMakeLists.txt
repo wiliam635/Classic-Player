@@ -25,6 +25,16 @@ if(MSVC)
     add_compile_options(/utf-8)
 endif()
 
+option(CLASSIC_PLAYER_EP_TEST_ONLY "Build only the dependency-free electric piano regression" OFF)
+if(CLASSIC_PLAYER_EP_TEST_ONLY)
+    enable_testing()
+    add_executable(ClassicPlayerElectricPianoRender Source/ElectricPianoComparisonRender.cpp Source/ElectricPiano/ElectricPiano.cpp)
+    add_executable(ClassicPlayerElectricPianoTest Source/ElectricPianoRegressionTest.cpp Source/ElectricPiano/ElectricPiano.cpp)
+    target_compile_definitions(ClassicPlayerElectricPianoTest PRIVATE EP_REFERENCE_JSON="${CMAKE_CURRENT_SOURCE_DIR}/ref-ep/parametros.json")
+    add_test(NAME electric-piano COMMAND ClassicPlayerElectricPianoTest)
+    return()
+endif()
+
 option(CLASSIC_PLAYER_FETCH_JUCE "Download JUCE when JUCE_DIR is not supplied" ON)
 option(CLASSIC_PLAYER_STANDALONE_ONLY "Build only the standalone application" OFF)
 option(CLASSIC_PLAYER_BUILD_TESTS "Build the native SF2 smoke test" OFF)
@@ -183,6 +193,8 @@ target_sources(ClassicPlayer PRIVATE
     Source/Dx7Engine.h
     Source/AnalogSynthEngine.cpp
     Source/AnalogSynthEngine.h
+    Source/ElectricPianoEngine.cpp Source/ElectricPianoEngine.h
+    Source/ElectricPiano/ElectricPiano.cpp Source/ElectricPiano/ElectricPiano.h
     Source/HammondEngine.cpp
     Source/HammondEngine.h
     Source/NordOrganEngine.cpp
@@ -289,6 +301,8 @@ source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES
     Source/Sf2Engine.cpp Source/Sf2Engine.h
     Source/Dx7Engine.cpp Source/Dx7Engine.h
     Source/AnalogSynthEngine.cpp Source/AnalogSynthEngine.h
+    Source/ElectricPianoEngine.cpp Source/ElectricPianoEngine.h
+    Source/ElectricPiano/ElectricPiano.cpp Source/ElectricPiano/ElectricPiano.h
     Source/HammondEngine.cpp Source/HammondEngine.h
     Source/ExternalInstrumentHost.cpp Source/ExternalInstrumentHost.h
     Source/LicenseVerifier.cpp Source/LicenseVerifier.h
@@ -383,6 +397,18 @@ if(CLASSIC_PLAYER_BUILD_TESTS)
             juce::juce_audio_utils juce::juce_audio_processors
             PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
     endif()
+    add_executable(ClassicPlayerElectricPianoRender Source/ElectricPianoComparisonRender.cpp Source/ElectricPiano/ElectricPiano.cpp)
+    add_executable(ClassicPlayerElectricPianoTest Source/ElectricPianoRegressionTest.cpp Source/ElectricPiano/ElectricPiano.cpp)
+    target_compile_definitions(ClassicPlayerElectricPianoTest PRIVATE EP_REFERENCE_JSON="${CMAKE_CURRENT_SOURCE_DIR}/ref-ep/parametros.json")
+    add_test(NAME electric-piano COMMAND ClassicPlayerElectricPianoTest)
+
+    juce_add_console_app(ClassicPlayerElectricPianoIntegrationTest PRODUCT_NAME "Classic Player Electric Piano Integration Test")
+    target_sources(ClassicPlayerElectricPianoIntegrationTest PRIVATE Source/ElectricPianoIntegrationTest.cpp)
+    target_include_directories(ClassicPlayerElectricPianoIntegrationTest PRIVATE third_party/msfa)
+    target_link_libraries(ClassicPlayerElectricPianoIntegrationTest PRIVATE ClassicPlayer ClassicPlayerAssets ClassicBackupZip ${CLASSIC_PLAYER_FLUID_TARGET}
+        juce::juce_audio_utils juce::juce_dsp)
+    add_test(NAME electric-piano-integration COMMAND ClassicPlayerElectricPianoIntegrationTest)
+
     juce_add_console_app(ClassicPlayerHammondTest PRODUCT_NAME "Classic Player Hammond Test")
     target_sources(ClassicPlayerHammondTest PRIVATE Source/HammondRegressionTest.cpp)
     target_include_directories(ClassicPlayerHammondTest PRIVATE third_party/msfa)
