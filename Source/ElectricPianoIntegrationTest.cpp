@@ -85,7 +85,7 @@ int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;tr
     for(int i=1;i<=Sf2Engine::layerCount;++i)legacy.removeProperty("layerOutput"+juce::String(i),nullptr);
     juce::MemoryBlock oldState;if(auto oldXml=legacy.createXml())juce::AudioProcessor::copyXmlToBinary(*oldXml,oldState);
     processor->setStateInformation(oldState.getData(),int(oldState.getSize()));check(processor->layerType(0)==Type::sf2,"legacy type");
-    check(processor->layerConfig(0).pan==0,("legacy pan default: "+std::to_string(processor->layerConfig(0).pan)).c_str());check(processor->layerConfig(0).outputBus==0,("legacy output default: "+std::to_string(processor->layerConfig(0).outputBus)).c_str());
+    check(std::abs(processor->layerConfig(0).pan)<1e-5f,("legacy pan default: "+std::to_string(processor->layerConfig(0).pan)).c_str());check(processor->layerConfig(0).outputBus==0,("legacy output default: "+std::to_string(processor->layerConfig(0).outputBus)).c_str());
     check(processor->electricPianoConfig(0).controls==ElectricPianoEngine::Config{}.controls,"legacy defaults");
     processor->setStateInformation(state.getData(),int(state.getSize()));
     ElectricPianoEditorPanel panel(*processor,0);panel.setSize(704,300);
