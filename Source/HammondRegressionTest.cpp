@@ -1377,7 +1377,8 @@ struct DrumPadRegressionAccess
         const auto gain=[&](float value){auto* g=p->parameters.getParameter("layer1Gain");g->setValueNotifyingHost(g->convertTo0to1(value));};
         const auto block=[&]{
             juce::AudioBuffer<float> b(2,128);b.clear();juce::MidiBuffer m;
-            p->processDrumPads(b,m);return b.getSample(0,127);
+            p->layerMixBuffers[0].setSize(2,128,false,false,true);p->layerMixBuffers[0].clear(); // a bateria agora grava na mistura da layer
+            p->processDrumPads(b,m);return p->layerMixBuffers[0].getSample(0,127);
         };
         gain(100);check(std::abs(block()-.25f)<1e-6,"drum unity gain");
         check(std::abs(p->layerPeak(0)-.25f)<1e-6,"drum meter unity gain");
