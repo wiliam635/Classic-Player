@@ -42,17 +42,17 @@ int main(){try{
  check(p.activeVoices()==0,"pedal do canal não soltou");p.noteOn(62,.7f,3);p.allNotesOff(3,true);
  check(p.activeVoices()==0,"all sounds off");audioPath=false;
  // Timbre embutido: sem saltos de volume entre notas vizinhas e mais forte quando se toca mais forte.
- ep::ElectricPiano embedded;embedded.prepare(sr);double before=0;
+ auto embeddedPtr=std::make_unique<ep::ElectricPiano>();auto& embedded=*embeddedPtr;embedded.prepare(sr);double before=0;
  for(int n=28;n<=100;++n){double level[2];int i=0;for(float v:{.35f,.9f}){embedded.prepare(sr);embedded.noteOn(n,v);embedded.process(a.data(),int(a.size()));level[i++]=10*log10(energy(a));}
   check(level[1]>level[0],"dinâmica invertida");if(n>28&&std::abs(level[1]-before)>=6){std::cout<<"salto na nota "<<n<<": "<<level[1]-before<<" dB\n";check(false,"salto de volume entre notas");}before=level[1];}
  // Invariância a blocos: o estado não depende do tamanho da chamada.
- ep::ElectricPiano q;check(q.loadParameters(EP_REFERENCE_JSON,&e),e.c_str());p.prepare(sr);q.prepare(sr);p.noteOn(76,.6f);q.noteOn(76,.6f);std::vector<float>b(a.size());p.process(a.data(),int(a.size()));for(size_t i=0;i<b.size();i+=37)q.process(b.data()+i,int(std::min(size_t(37),b.size()-i)));check(a==b,"dependência de bloco");
+ auto qPtr=std::make_unique<ep::ElectricPiano>();auto& q=*qPtr;check(q.loadParameters(EP_REFERENCE_JSON,&e),e.c_str());p.prepare(sr);q.prepare(sr);p.noteOn(76,.6f);q.noteOn(76,.6f);std::vector<float>b(a.size());p.process(a.data(),int(a.size()));for(size_t i=0;i<b.size();i+=37)q.process(b.data()+i,int(std::min(size_t(37),b.size()-i)));check(a==b,"dependência de bloco");
  }
  check(allocations==0,"alocação no áudio");
  // Curvas e falhas de parsing sem alterar a configuração anterior.
  std::ifstream f(EP_REFERENCE_JSON);std::string base((std::istreambuf_iterator<char>(f)),{});
  {std::ofstream o("teste-curvas.json");o<<"{\"base\":"<<base<<",\"curvas\":{\"g\":[17.903912411924257,0,0,0,0,0]}}";}
- ep::ElectricPiano p,q;std::string err;check(p.loadParameters("teste-curvas.json",&err),err.c_str());check(q.loadParameters(EP_REFERENCE_JSON,&err),err.c_str());p.noteOn(60,.5f);q.noteOn(60,.5f);std::vector<float>a(4410),b(4410);p.process(a.data(),4410);q.process(b.data(),4410);check(std::abs(10*log10(energy(a)/energy(b))-3)<1e-5,"ganho da curva");
+ auto pPtr2=std::make_unique<ep::ElectricPiano>(),qPtr2=std::make_unique<ep::ElectricPiano>();auto& p=*pPtr2;auto& q=*qPtr2;std::string err;check(p.loadParameters("teste-curvas.json",&err),err.c_str());check(q.loadParameters(EP_REFERENCE_JSON,&err),err.c_str());p.noteOn(60,.5f);q.noteOn(60,.5f);std::vector<float>a(4410),b(4410);p.process(a.data(),4410);q.process(b.data(),4410);check(std::abs(10*log10(energy(a)/energy(b))-3)<1e-5,"ganho da curva");
  {std::ofstream o("teste-curvas.json");o<<"{\"base\":{}}";}check(!p.loadParameters("teste-curvas.json",&err),"JSON inválido aceito");std::remove("teste-curvas.json");
  // Todos os parâmetros individuais aceitam curvas absolutas; EQ é rejeitado.
  struct Entry {const char* name;double value;};const Entry entries[]={

@@ -76,7 +76,7 @@ ElectricPiano::ElectricPiano() {
 #undef CURVE
  for(int i=0;i<curveCount_;++i){if(order_[i]>=count||commonEQ(names[order_[i]]))throw std::invalid_argument("curva embutida inválida");}
 }
-void ElectricPiano::reset() noexcept { voices_={};pedal_.fill(false);channelGain_.fill(1);age_=0;for(auto& b:eq_){b.z1=0;b.z2=0;} }
+void ElectricPiano::reset() noexcept { for(auto& v:voices_)v=Voice{};pedal_.fill(false);channelGain_.fill(1);age_=0;for(auto& b:eq_){b.z1=0;b.z2=0;} }
 void ElectricPiano::setRelease(double scale) noexcept {if(!std::isfinite(scale))return;scale=clip(scale,.1,40);if(scale==releaseScale_)return;releaseScale_=scale;for(auto& v:voices_)if(v.active)v.relStep=std::pow(v.relBase,1/scale);}
 void ElectricPiano::allNotesOff(int channel,bool immediate) noexcept {for(auto& v:voices_)if(v.channel==channel){if(immediate)v=Voice{};else v.held=false;}}
 void ElectricPiano::setChannelGain(int channel,float gain) noexcept { if(channel>=0&&channel<16)channelGain_[channel]=gain; }
