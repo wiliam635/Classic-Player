@@ -20,7 +20,7 @@ struct LayerCardRegressionAccess {
         juce::Slider& pan = strip.layerPan;
         check(pan.getSliderStyle() == juce::Slider::RotaryHorizontalVerticalDrag, "card rotary pan");
         check(pan.getMinimum() == -100 && pan.getMaximum() == 100, "card pan range");
-        check(pan.getDoubleClickReturnValue() == 0, "card pan reset");
+        check(pan.isDoubleClickReturnEnabled() && std::abs(pan.getDoubleClickReturnValue()) < 1e-4, ("card pan reset: "+std::to_string(pan.getDoubleClickReturnValue())).c_str());
         check(pan.getTextFromValue(-50) == "L50" && pan.getTextFromValue(0) == "C"
               && pan.getTextFromValue(30) == "R30", "card pan text");
         for (int width : {130, 320}) {
