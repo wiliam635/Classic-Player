@@ -212,7 +212,8 @@ int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;tr
     check(processor->layerConfig(0).outputBus==26,"mono state roundtrip");
     juce::File monoPreset;
     check(processor->saveLayerPreset(0,root.getChildFile("mono.cklayer"),monoPreset).wasOk(),"save mono preset");
-    check(processor->loadLayerPreset(2,monoPreset).wasOk(),"load mono preset");
+    processor->setLayerType(2,Type::electricPiano); // o preset só carrega em layer do mesmo tipo
+    { const auto loaded=processor->loadLayerPreset(2,monoPreset); check(loaded.wasOk(),("load mono preset: "+loaded.getErrorMessage().toStdString()).c_str()); }
     check(processor->layerConfig(2).outputBus==26,"mono preset remap");
     check(processor->removeLayer(1),"remove before mono layer");
     check(processor->layerConfig(1).outputBus==26,"mono output moves with layer");
