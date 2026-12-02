@@ -616,7 +616,7 @@ static constexpr UiTranslation uiTranslations[] {
     { "EXPORTAR PRESET", "EXPORT PRESET", "EXPORTAR PRESET" },
     { "IMPORTAR PRESET", "IMPORT PRESET", "IMPORTAR PRESET" },
     { "Pan da layer - duplo clique: centro", "Layer pan - double click: centre", "Pan de la capa - doble clic: centro" },
-    { "Principal", "Main", "Principal" },
+    { "Master", "Master", "Master" },
     { "Dispositivo: menos de 2 canais", "Device: fewer than 2 channels", "Dispositivo: menos de 2 canales" },
     { "Ative buses no host", "Enable host buses", "Active buses en el host" },
     { "Saída única: o dispositivo de áudio tem só um par", "Single output: the audio device has only one pair", "Salida única: el dispositivo de audio solo tiene un par" },
@@ -7499,7 +7499,7 @@ ClassicPlayerAudioProcessorEditor::LayerStrip::LayerStrip(
     previousTimbre.onClick=[this]{processor.stepLayerTimbre(index,-1);refresh();};
     nextTimbre.onClick=[this]{processor.stepLayerTimbre(index,1);refresh();};
     addAndMakeVisible(previousTimbre);addAndMakeVisible(nextTimbre);
-    for(int bus=0;bus<9;++bus)layerOutput.addItem(bus==0?localizedUiText("Principal",activeUiLanguage.load()):localizedUiText("Saída",activeUiLanguage.load())+" "+juce::String(bus+1)+" ("+juce::String(bus*2+1)+"-"+juce::String(bus*2+2)+")",bus+1);
+    for(int bus=0;bus<9;++bus)layerOutput.addItem(bus==0?localizedUiText("Master",activeUiLanguage.load()):localizedUiText("Saída",activeUiLanguage.load())+" "+juce::String(bus+1)+" ("+juce::String(bus*2+1)+"-"+juce::String(bus*2+2)+")",bus+1);
     layerOutput.onChange=[this]{auto c=processor.layerConfig(index);c.outputBus=layerOutput.getSelectedId()-1;processor.setLayerConfig(index,c);};
     addAndMakeVisible(layerOutput);
     outputStatus.setFont(juce::Font(10.0f));
@@ -10314,7 +10314,7 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::updateMeter()
     for(int value=0;value<=26;++value){
         if(!processor.isLayerOutputAvailable(value))continue;
         juce::String label;
-        if(value<9)label=value==0?localizedUiText("Principal",language):localizedUiText("Saída",language)+" "+juce::String(value+1)+" ("+juce::String(value*2+1)+"-"+juce::String(value*2+2)+")";
+        if(value<9)label=value==0?localizedUiText("Master",language):localizedUiText("Saída",language)+" "+juce::String(value+1)+" ("+juce::String(value*2+1)+"-"+juce::String(value*2+2)+")";
         else {
             const int channel=value-9;
             const auto channelWord=language==1?"Channel ":"Canal ";
