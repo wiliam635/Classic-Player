@@ -31,15 +31,6 @@ bool categoryReleaseDefault(const juce::String& category, float& release)
     return false;
 }
 
-void applyCategoryReleaseDefault(juce::AudioProcessorValueTreeState& parameters,
-                                 int layer, const juce::String& category)
-{
-    float release = 0.0f;
-    if (!categoryReleaseDefault(category, release)) return;
-    if (auto* parameter = parameters.getParameter("layer" + juce::String(layer + 1) + "Release"))
-        parameter->setValueNotifyingHost(parameter->convertTo0to1(release));
-}
-
 }
 
 juce::File ClassicPlayerAudioProcessor::startupSettingsFile() const
@@ -1974,7 +1965,7 @@ juce::Result ClassicPlayerAudioProcessor::loadSoundFont(int layer, const juce::F
         dx7Engine.unload(layer);
         layerTypes[(size_t) layer].store(static_cast<int>(LayerType::sf2));
         savedPaths[(size_t) layer] = file.getFullPathName();
-        if (category.isNotEmpty()) applyCategoryReleaseDefault(parameters, layer, category);
+        if (category.isNotEmpty()) { float release = 0.0f; if (categoryReleaseDefault(category, release)) setLayerReleaseControl(layer, release); }
     }
     return result;
 }
@@ -2027,7 +2018,7 @@ juce::Result ClassicPlayerAudioProcessor::loadNordPiano(int layer, const juce::F
 
     // Apply category defaults for a user load; project restoration calls this
     // method without a category and keeps the saved parameter value intact.
-    if (category.isNotEmpty()) applyCategoryReleaseDefault(parameters, layer, category);
+    if (category.isNotEmpty()) { float release = 0.0f; if (categoryReleaseDefault(category, release)) setLayerReleaseControl(layer, release); }
     return juce::Result::ok();
 }
 
