@@ -1383,6 +1383,9 @@ void ClassicPlayerAudioProcessor::processBlock(juce::AudioBuffer<float>& hostOut
             for(int ch=0;ch<2;++ch)busView.addFrom(offset+ch,0,mix,ch,0,buffer.getNumSamples());
         }
     }
+    // Layers were summed through hostOutput, not through `buffer`, so JUCE still believes
+    // `buffer` is clear and would skip master gain, EQ and limiter. Mark it as written.
+    buffer.getWritePointer(0);
     // Physical channels 1/2 also carry mono destinations 9/10 in Standalone.
     // They were summed once above; only this stereo view enters the master chain.
     // Extra physical channels/buses bypass master calibration, EQ and limiter.

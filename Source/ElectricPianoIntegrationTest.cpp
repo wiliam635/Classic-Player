@@ -189,6 +189,15 @@ int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;tr
     processor->prepareToPlay(48000,256);ContinuousPadRegressionAccess::activateForTest(*processor);
     audio.clear();midi.addEvent(juce::MidiMessage::noteOn(1,60,1.f),0);processor->processBlock(audio,midi);
     check(processor->layerPeak(0)>0,"processor routing");processor->panic();processor->releaseResources();
+    {// The master fader must scale every layer sent to the main output.
+        auto setMaster=[&](float v){for(auto* p:processor->getParameters())if(auto* r=dynamic_cast<juce::RangedAudioParameter*>(p);r&&r->paramID=="master"){r->setValueNotifyingHost(r->convertTo0to1(v));}};
+        auto level=[&]{processor->prepareToPlay(48000,256);ContinuousPadRegressionAccess::activateForTest(*processor);
+            juce::AudioBuffer<float> out(2,256);juce::MidiBuffer m;m.addEvent(juce::MidiMessage::noteOn(1,60,1.f),0);float peak=0;
+            for(int b=0;b<12;++b){processor->processBlock(out,m);m.clear();peak=std::max(peak,out.getMagnitude(0,256));}
+            processor->panic();processor->releaseResources();return peak;};
+        setMaster(80);const float full=level();setMaster(0);const float zero=level();setMaster(40);const float half=level();
+        std::cout<<"master: 80="<<full<<" 0="<<zero<<" 40="<<half<<'\n';
+        check(full>0.001f,"master base level");check(zero<1e-5f,"master 0 silences Principal");check(std::abs(half/full-.5f)<.1f,"master scales Principal");setMaster(80);}
     // Real AudioProcessor buses: isolation, centre unity, constant power and fallback.
     for(int i=1;i<processor->activeLayerCount();++i){auto r=processor->layerConfig(i);r.enabled=false;processor->setLayerConfig(i,r);}
     c={};c.controls[5]=0;processor->setElectricPianoConfig(0,c);
