@@ -56,7 +56,7 @@ int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;tr
         check(restored.controls==factory.controls&&restored.preset==preset&&restored.cc[5]==76,"factory preset restore");}
     // All optional panel properties and their learn assignments survive the common tree.
     ElectricPianoEngine::Config complete;
-    for(int k=0;k<cr::numParams;++k){const auto& info=cr::paramTable[k];complete.panel.*(info.member)=info.hi;complete.cc[(size_t)k+6]=20+k;complete.channel[(size_t)k+6]=3;}
+    for(int k=0;k<cr::numParams;++k){const auto& info=cr::paramTable[k];complete.panel.*(info.member)=info.hi;complete.cc[(size_t)k+6]=20+k+(20+k>=64?1:0);complete.channel[(size_t)k+6]=3;}
     const auto completeRoundTrip=ElectricPianoEngine::restore(ElectricPianoEngine::save(complete,0));
     for(const auto& info:cr::paramTable)check(completeRoundTrip.panel.*(info.member)==complete.panel.*(info.member),"all panel fields roundtrip");
     check(completeRoundTrip.cc==complete.cc&&completeRoundTrip.channel==complete.channel,"panel MIDI roundtrip");
