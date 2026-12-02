@@ -432,7 +432,7 @@ void HammondEngine::process(juce::AudioBuffer<float>& mainOutput,const juce::Mid
                 const float fraction=(float)(offset-whole);
                 const float value=(delay[(size_t)a]+fraction*(delay[(size_t)b]-delay[(size_t)a]))
                                   *(.7f+mod*(r?.12f:.08f))*bandGain[r];
-                const float pan=mod*(r?.65f:.4f);
+                const float pan=juce::jlimit(-1.f,1.f,mod*(r?1.6f:.25f));
                 left+=value*std::sqrt(.5f*(1-pan));right+=value*std::sqrt(.5f*(1+pan));
             }
             l.delayPosition=(l.delayPosition+1)%(int)l.delay[0].size();

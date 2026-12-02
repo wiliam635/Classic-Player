@@ -440,6 +440,12 @@ if(CLASSIC_PLAYER_BUILD_TESTS)
         juce::juce_audio_utils juce::juce_dsp)
     add_test(NAME electric-piano-integration COMMAND ClassicPlayerElectricPianoIntegrationTest)
 
+    # Offline measurement utility (not part of ctest or the installers).
+    juce_add_console_app(ClassicPlayerHammondRender PRODUCT_NAME "Classic Player Hammond Render")
+    target_sources(ClassicPlayerHammondRender PRIVATE Source/HammondComparisonRender.cpp)
+    target_include_directories(ClassicPlayerHammondRender PRIVATE third_party/msfa)
+    target_link_libraries(ClassicPlayerHammondRender PRIVATE ClassicPlayer ClassicPlayerAssets ${CLASSIC_PLAYER_FLUID_TARGET}
+        juce::juce_audio_utils juce::juce_dsp)
     juce_add_console_app(ClassicPlayerHammondTest PRODUCT_NAME "Classic Player Hammond Test")
     target_sources(ClassicPlayerHammondTest PRIVATE Source/HammondRegressionTest.cpp)
     target_include_directories(ClassicPlayerHammondTest PRIVATE third_party/msfa)
