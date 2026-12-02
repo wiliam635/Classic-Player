@@ -157,9 +157,9 @@ int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;tr
         engine->stopAllSounds();audio.clear();engine->process(audio,midi,configs);check(audio.getMagnitude(0,256)==0,"panic");
     }
     // Exercise the exact file-list adapter used by NPNO/NSMP navigation without banks in CI.
-    const auto root = juce::File::getSpecialLocation(juce::File::tempDirectory);
-    const juce::Array<juce::File> pianoFiles {root.getChildFile("a.npno"), root.getChildFile("b.npno")};
-    const juce::Array<juce::File> sampleFiles {root.getChildFile("a.nsmp"), root.getChildFile("b.nsmp3")};
+    const auto fakeFilesRoot = juce::File::getSpecialLocation(juce::File::tempDirectory);
+    const juce::Array<juce::File> pianoFiles {fakeFilesRoot.getChildFile("a.npno"), fakeFilesRoot.getChildFile("b.npno")};
+    const juce::Array<juce::File> sampleFiles {fakeFilesRoot.getChildFile("a.nsmp"), fakeFilesRoot.getChildFile("b.nsmp3")};
     check(LayerMix::libraryStepIndex(pianoFiles, pianoFiles[1], 1)==0, "NPNO file-list wrap");
     check(LayerMix::libraryStepIndex(sampleFiles, sampleFiles[0], -1)==1, "NSMP file-list wrap");
     check(LayerMix::libraryStepIndex(pianoFiles, juce::File{}, 1)==0, "NPNO unloaded file-list");
