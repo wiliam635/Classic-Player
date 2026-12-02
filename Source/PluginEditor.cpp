@@ -617,10 +617,14 @@ static constexpr UiTranslation uiTranslations[] {
     { "IMPORTAR PRESET", "IMPORT PRESET", "IMPORTAR PRESET" },
     { "Pan da layer - duplo clique: centro", "Layer pan - double click: centre", "Pan de la capa - doble clic: centro" },
     { "Principal", "Main", "Principal" },
+    { "Dispositivo: só 1 par", "Device: only 1 pair", "Dispositivo: solo 1 par" },
+    { "Ative buses no host", "Enable host buses", "Active buses en el host" },
+    { "Saída única: o dispositivo de áudio tem só um par", "Single output: the audio device has only one pair", "Salida única: el dispositivo de audio solo tiene un par" },
+    { "Saída única: ative buses extras no host", "Single output: enable extra buses in the host", "Salida única: active buses adicionales en el host" },
     { "Saída", "Output", "Salida" },
     { "Saída da layer", "Layer output", "Salida de la capa" },
     { "Sem saída extra ativa; usando a principal", "No extra output active; using main", "Sin salida adicional activa; usando principal" },
-    { "Este tipo não possui lista de timbres", "This type has no sound list", "Este tipo no tiene lista de sonidos" },
+    { "Sem timbres na categoria atual ou tipo sem lista de timbres", "This type has no sound list", "Este tipo no tiene lista de sonidos" },
     { "Timbre anterior - botão direito: MIDI Learn", "Previous sound - right click: MIDI Learn", "Sonido anterior - clic derecho: MIDI Learn" },
     { "Próximo timbre - botão direito: MIDI Learn", "Next sound - right click: MIDI Learn", "Sonido siguiente - clic derecho: MIDI Learn" },
     { "Clássico", "Classic", "Clásico" },
@@ -4075,6 +4079,7 @@ private:
 
     void rebuildLibrary()
     {
+        processor.setLayerLibraryCategory(index, isSampleLayer ? selectedNordSampleCategoryId(categoryBox) : selectedCategoryId(categoryBox));
         libraryFiles = isSampleLayer ? processor.libraryNordSamples(selectedNordSampleCategoryId(categoryBox))
                                     : processor.libraryNordPianos(selectedCategoryId(categoryBox));
         libraryBox.clear(juce::dontSendNotification);
@@ -7470,19 +7475,22 @@ ClassicPlayerAudioProcessorEditor::LayerStrip::LayerStrip(
     gain.setColour(juce::Slider::thumbColourId, juce::Colour(0xffd8dde0));
     addAndMakeVisible(gain);
     const auto parameterPrefix = "layer" + juce::String(index + 1);
-    layerPan.setSliderStyle(juce::Slider::LinearHorizontal);
-    layerPan.setTextBoxStyle(juce::Slider::TextBoxRight,false,42,18);
+    layerPan.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+    layerPan.setTextBoxStyle(juce::Slider::TextBoxRight,false,38,18);
     layerPan.setDoubleClickReturnValue(true,0);
-    layerPan.setTextValueSuffix(" PAN");
     layerPan.setTooltip(localizedUiText("Pan da layer - duplo clique: centro",activeUiLanguage.load()));
     addAndMakeVisible(layerPan);
     panAttachment=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.parameters,parameterPrefix+"Pan",layerPan);
     previousTimbre.onClick=[this]{processor.stepLayerTimbre(index,-1);refresh();};
     nextTimbre.onClick=[this]{processor.stepLayerTimbre(index,1);refresh();};
     addAndMakeVisible(previousTimbre);addAndMakeVisible(nextTimbre);
-    for(int bus=0;bus<9;++bus)layerOutput.addItem(bus==0?localizedUiText("Principal",activeUiLanguage.load()):localizedUiText("Saída",activeUiLanguage.load())+" "+juce::String(bus+1),bus+1);
+    for(int bus=0;bus<9;++bus)layerOutput.addItem(bus==0?localizedUiText("Principal",activeUiLanguage.load()):localizedUiText("Saída",activeUiLanguage.load())+" "+juce::String(bus+1)+" ("+juce::String(bus*2+1)+"-"+juce::String(bus*2+2)+")",bus+1);
     layerOutput.onChange=[this]{auto c=processor.layerConfig(index);c.outputBus=layerOutput.getSelectedId()-1;processor.setLayerConfig(index,c);};
     addAndMakeVisible(layerOutput);
+    outputStatus.setFont(juce::Font(10.0f));
+    outputStatus.setJustificationType(juce::Justification::centred);
+    outputStatus.setInterceptsMouseClicks(false, false);
+    addAndMakeVisible(outputStatus);
     gainAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
         processor.parameters, "layer" + juce::String(index + 1) + "Gain", gain);
 
@@ -7817,10 +7825,7 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::showLayerEditor()
     }
     if (processor.layerType(index) == ClassicPlayerAudioProcessor::LayerType::nordSample)
     {
-        const auto currentSamplePath = processor.soundFontPath(index);
-        auto sampleCategory = juce::String("Outros");
-        if (currentSamplePath.isNotEmpty())
-            sampleCategory = processor.nordSampleCategoryForFile(juce::File(currentSamplePath));
+        auto sampleCategory = processor.layerLibraryCategory(index);
         auto* importSamplePanel = new NordPianoImportPanel(processor, index, sampleCategory, {},
             [safe] { if (safe != nullptr) safe->refresh(); }, true);
         dialog->addCustomComponent(new CenteredPanel(new NordFaceplate(processor, index, true), actionWidth, 104));
@@ -9436,8 +9441,9 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::resized()
     auto navigation=area.removeFromTop(20);
     previousTimbre.setBounds(navigation.removeFromLeft(navigation.getWidth()/2).reduced(1,0));
     nextTimbre.setBounds(navigation.reduced(1,0));
-    layerPan.setBounds(area.removeFromTop(24));
+    layerPan.setBounds(area.removeFromTop(42).withSizeKeepingCentre(juce::jmin(92, area.getWidth()), 42));
     layerOutput.setBounds(area.removeFromTop(22));
+    outputStatus.setBounds(area.removeFromTop(26));
     auto summaryRow = area.removeFromTop(32);
     sourceSummary.setBounds(summaryRow.reduced(2, 0));
     area.removeFromTop(4);
@@ -9999,6 +10005,7 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::rebuildLibrary()
     const auto currentPath = processor.soundFontPath(index);
     const auto isNord = processor.layerType(index) == ClassicPlayerAudioProcessor::LayerType::nord;
     const auto isNordSample = processor.layerType(index) == ClassicPlayerAudioProcessor::LayerType::nordSample;
+    if (isNord || isNordSample) processor.setLayerLibraryCategory(index, isNordSample ? selectedNordSampleCategoryId(categoryBox) : selectedCategoryId(categoryBox));
     libraryFiles = isNordSample ? processor.libraryNordSamples(selectedNordSampleCategoryId(categoryBox))
                  : isNord ? processor.libraryNordPianos(selectedCategoryId(categoryBox))
                           : processor.librarySoundFonts(selectedCategoryId(categoryBox));
@@ -10020,9 +10027,17 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::rebuildLibrary()
 void ClassicPlayerAudioProcessorEditor::LayerStrip::selectCurrentCategory()
 {
     const auto path = processor.soundFontPath(index);
+    const auto type = processor.layerType(index);
+    if (type == ClassicPlayerAudioProcessor::LayerType::nord || type == ClassicPlayerAudioProcessor::LayerType::nordSample)
+    {
+        const auto categories = type == ClassicPlayerAudioProcessor::LayerType::nordSample
+            ? ClassicPlayerAudioProcessor::nordSampleCategories() : ClassicPlayerAudioProcessor::soundFontCategories();
+        const int selected = categories.indexOf(processor.layerLibraryCategory(index));
+        if (selected >= 0) categoryBox.setSelectedId(selected + 1, juce::dontSendNotification);
+        return;
+    }
     if (path.isEmpty()) return;
 
-    const auto type = processor.layerType(index);
     const auto isNordSample = type == ClassicPlayerAudioProcessor::LayerType::nordSample;
     const auto isNord = type == ClassicPlayerAudioProcessor::LayerType::nord;
     const auto categories = isNordSample ? ClassicPlayerAudioProcessor::nordSampleCategories()
@@ -10273,13 +10288,19 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::updateMeter()
     if(currentName.isNotEmpty())sourceSummary.setText(localizedUiText(currentName,activeUiLanguage.load()),juce::dontSendNotification);
     const bool canStep=processor.canStepLayerTimbre(index);
     previousTimbre.setEnabled(canStep);nextTimbre.setEnabled(canStep);
-    previousTimbre.setTooltip(localizedUiText(canStep?"Timbre anterior - botão direito: MIDI Learn":"Este tipo não possui lista de timbres",activeUiLanguage.load()));
-    nextTimbre.setTooltip(localizedUiText(canStep?"Próximo timbre - botão direito: MIDI Learn":"Este tipo não possui lista de timbres",activeUiLanguage.load()));
+    previousTimbre.setTooltip(localizedUiText(canStep?"Timbre anterior - botão direito: MIDI Learn":"Sem timbres na categoria atual ou tipo sem lista de timbres",activeUiLanguage.load()));
+    nextTimbre.setTooltip(localizedUiText(canStep?"Próximo timbre - botão direito: MIDI Learn":"Sem timbres na categoria atual ou tipo sem lista de timbres",activeUiLanguage.load()));
     const int outputs=processor.availableLayerOutputs();
     layerOutput.setEnabled(outputs>1);
-    layerOutput.setTooltip(localizedUiText(outputs>1?"Saída da layer":"Sem saída extra ativa; usando a principal",activeUiLanguage.load()));
+    const auto language = activeUiLanguage.load();
+    const auto reason = localizedUiText(processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone
+        ? "Saída única: o dispositivo de áudio tem só um par"
+        : "Saída única: ative buses extras no host", language);
+    layerOutput.setTooltip(outputs > 1 ? localizedUiText("Saída da layer", language) : reason);
+    outputStatus.setText(outputs > 1 ? juce::String() : localizedUiText(processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone ? "Dispositivo: só 1 par" : "Ative buses no host", language), juce::dontSendNotification);
+    outputStatus.setTooltip(outputs > 1 ? juce::String() : reason);
     layerOutput.setSelectedId(processor.layerConfig(index).outputBus+1,juce::dontSendNotification);
-    for(int bus=1;bus<9;++bus)layerOutput.setItemEnabled(bus+1,bus<outputs);
+    for(int bus=1;bus<9;++bus)layerOutput.setItemEnabled(bus+1,processor.isLayerOutputAvailable(bus));
     {
         using Target = ClassicPlayerAudioProcessor::LearnTarget;
         const auto offCC = processor.midiLearnCC(index, Target::off);

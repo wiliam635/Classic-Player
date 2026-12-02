@@ -1,6 +1,8 @@
 #include "CrashTrace.h"
 #include "PluginProcessor.h"
+#include "PluginEditor.h"
 #include "ClassicBackup.h"
+#include "LayerMix.h"
 #include "ElectricPianoEditorPanel.h"
 #include <iostream>
 #include <stdexcept>
@@ -11,6 +13,30 @@ struct ContinuousPadRegressionAccess {
     static void activateForTest(ClassicPlayerAudioProcessor& p){p.activated.store(true);}
 };
 static void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
+struct LayerCardRegressionAccess {
+    static void run(ClassicPlayerAudioProcessor& processor)
+    {
+        ClassicPlayerAudioProcessorEditor::LayerStrip strip(processor, 0, [] {});
+        juce::Slider& pan = strip.layerPan;
+        check(pan.getSliderStyle() == juce::Slider::RotaryHorizontalVerticalDrag, "card rotary pan");
+        check(pan.getMinimum() == -100 && pan.getMaximum() == 100, "card pan range");
+        check(pan.getDoubleClickReturnValue() == 0, "card pan reset");
+        check(pan.getTextFromValue(-50) == "L50" && pan.getTextFromValue(0) == "C"
+              && pan.getTextFromValue(30) == "R30", "card pan text");
+        for (int width : {130, 320}) {
+            strip.setSize(width, 780);
+            const auto bounds = pan.getBounds();
+            check(!bounds.intersects(strip.previousTimbre.getBounds())
+                  && !bounds.intersects(strip.nextTimbre.getBounds())
+                  && !bounds.intersects(strip.layerOutput.getBounds())
+                  && !bounds.intersects(strip.sourceSummary.getBounds()), "card pan overlaps");
+            check(strip.getLocalBounds().contains(bounds), "card pan contained");
+        }
+        pan.setValue(-50, juce::sendNotificationSync);
+        check(std::abs(processor.parameters.getRawParameterValue("layer1Pan")->load() + 50) < .01f,
+              "card attachment writes parameter");
+    }
+};
 int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;try{
     using Type=ClassicPlayerAudioProcessor::LayerType;
     static_assert(int(Type::electricPiano)==10 && int(Type::nordOrgan)==9 && int(Type::hammond)==5);
@@ -130,6 +156,15 @@ int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;tr
         globalSustainInverted().store(false);
         engine->stopAllSounds();audio.clear();engine->process(audio,midi,configs);check(audio.getMagnitude(0,256)==0,"panic");
     }
+    // Exercise the exact file-list adapter used by NPNO/NSMP navigation without banks in CI.
+    const auto root = juce::File::getSpecialLocation(juce::File::tempDirectory);
+    const juce::Array<juce::File> pianoFiles {root.getChildFile("a.npno"), root.getChildFile("b.npno")};
+    const juce::Array<juce::File> sampleFiles {root.getChildFile("a.nsmp"), root.getChildFile("b.nsmp3")};
+    check(LayerMix::libraryStepIndex(pianoFiles, pianoFiles[1], 1)==0, "NPNO file-list wrap");
+    check(LayerMix::libraryStepIndex(sampleFiles, sampleFiles[0], -1)==1, "NSMP file-list wrap");
+    check(LayerMix::libraryStepIndex(pianoFiles, juce::File{}, 1)==0, "NPNO unloaded file-list");
+    check(LayerMix::libraryStepIndex(sampleFiles, juce::File{}, -1)==1, "NSMP unloaded file-list");
+    LayerCardRegressionAccess::run(*processor);
     // Actual processor render also follows the saved layer type.
     // Preset navigation and MIDI commands use the same message-thread path.
     check(processor->stepLayerTimbre(0,1),"next Rhodes");
@@ -166,6 +201,9 @@ int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;tr
     check(main==fallback&&main[0]>0,"disabled bus falls back exactly");
     auto sparse=processor->getBusesLayout();sparse.outputBuses.set(8,juce::AudioChannelSet::stereo());
     check(processor->isBusesLayoutSupported(sparse),"sparse layout supported");
+    check(processor->setBusesLayout(sparse), "apply sparse layout");
+    check(processor->isLayerOutputAvailable(8) && !processor->isLayerOutputAvailable(1), "selector respects sparse enabled buses");
+    check(!processor->isLayerOutputAvailable(-1) && !processor->isLayerOutputAvailable(9), "selector invalid buses");
     std::cout<<"OK: state, programs, Live Set, panel, MIDI, headroom, sample rate and panic. Storage: "<<root.getFullPathName()<<'\n';
     return 0;
 }catch(const std::exception& e){std::cout<<"::error::electric-piano-integration: "<<e.what()<<std::endl;return 1;}}

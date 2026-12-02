@@ -5,6 +5,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
 #include "ChordDetector.h"
+#include "LayerMix.h"
 #include "MidiLearnButton.h"
 #include "UpdateChecker.h"
 #include <array>
@@ -27,6 +28,7 @@ public:
 
 private:
     friend struct LiveSetLayoutRegressionAccess;
+    friend struct LayerCardRegressionAccess;
     // On-screen readout of the control a physical CC just moved (name, CC, channel, value). Visible on every
     // screen (Mixer, Pads, Stage, Live Set) because it is a child of the editor itself.
     class MidiHud final : public juce::Component, private juce::Timer
@@ -249,6 +251,7 @@ private:
 
     class LayerStrip final : public juce::Component
     {
+        friend struct LayerCardRegressionAccess;
     public:
         LayerStrip(ClassicPlayerAudioProcessor&, int layerIndex, std::function<void()> mixChanged);
         void prepareForNewLayer();
@@ -373,10 +376,23 @@ private:
         juce::ComboBox categoryBox;
         juce::ComboBox libraryBox;
         juce::ComboBox presetBox;
-        juce::Slider layerPan;
+        class PanKnob final : public juce::Slider
+        {
+            juce::String getTextFromValue(double value) override { return LayerMix::panText(value); }
+            double getValueFromText(const juce::String& text) override
+            {
+                const auto value = text.trim().toUpperCase();
+                if (value == "C") return 0;
+                if (value.startsWithChar('L')) return -std::abs(value.substring(1).getDoubleValue());
+                if (value.startsWithChar('R')) return std::abs(value.substring(1).getDoubleValue());
+                return value.getDoubleValue();
+            }
+        };
+        PanKnob layerPan;
         juce::TextButton previousTimbre { juce::String::fromUTF8("◀") }, nextTimbre { juce::String::fromUTF8("▶") };
         MidiLearnButton panLearn, previousTimbreLearn, nextTimbreLearn;
         juce::ComboBox layerOutput;
+        juce::Label outputStatus;
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> panAttachment;
         juce::Slider gain;
         juce::Slider attack;

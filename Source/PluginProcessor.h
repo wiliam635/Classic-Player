@@ -175,8 +175,12 @@ public:
     bool hasAnalogSynth(int layer) const;
     bool stepLayerTimbre(int layer, int direction);
     bool canStepLayerTimbre(int layer) const;
+    void setLayerLibraryCategory(int layer, const juce::String& category);
+    juce::String layerLibraryCategory(int layer) const;
+    juce::Array<juce::File> layerTimbreLibrary(int layer) const;
     juce::String currentLayerTimbreName(int layer) const;
     int availableLayerOutputs() const;
+    bool isLayerOutputAvailable(int bus) const;
     ElectricPianoEngine::Config electricPianoConfig(int layer) const;
     void setElectricPianoConfig(int layer, const ElectricPianoEngine::Config&);
     HammondEngine::Config hammondConfig(int layer) const;
@@ -557,6 +561,8 @@ private:
     std::array<juce::AudioBuffer<float>, Sf2Engine::layerCount> layerMixBuffers;
     std::array<juce::SmoothedValue<float>, Sf2Engine::layerCount> layerPanSmoothing;
     std::array<std::atomic<int>, Sf2Engine::layerCount> pendingTimbreSteps {};
+    std::array<juce::String, Sf2Engine::layerCount> timbreLibraryCategories, pendingLibraryPaths, pendingLibraryBasePaths;
+    std::array<LayerType, Sf2Engine::layerCount> pendingLibraryTypes {};
     std::array<std::array<std::atomic<bool>,2>,Sf2Engine::layerCount> timbreCCPressed {};
     std::array<int,Sf2Engine::layerCount> analogPresetIndices {};
     std::array<juce::MidiBuffer, Sf2Engine::layerCount> externalMidi;

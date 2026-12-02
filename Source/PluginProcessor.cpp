@@ -1988,6 +1988,7 @@ juce::Result ClassicPlayerAudioProcessor::loadNordPiano(int layer, const juce::F
     const juce::ScopedLock callbackLock(getCallbackLock());
     if (layerType(layer) != LayerType::nord)
         return juce::Result::fail("A layer foi alterada durante o carregamento do piano.");
+    sampleEngine.stopLayerSounds(layer);
     const auto result = sampleEngine.loadSample(layer, file, std::move(prepared));
     if (result.failed()) return result;
 
@@ -1998,6 +1999,7 @@ juce::Result ClassicPlayerAudioProcessor::loadNordPiano(int layer, const juce::F
     engine.unloadSoundFont(layer);
     dx7Engine.unload(layer);
     savedPaths[(size_t) layer] = file.getFullPathName();
+    if (category.isNotEmpty()) setLayerLibraryCategory(layer, category);
     nordLoaded[(size_t) layer].store(true, std::memory_order_release);
 
     if (category.isNotEmpty())
@@ -2037,6 +2039,7 @@ juce::Result ClassicPlayerAudioProcessor::loadNordSample(int layer, const juce::
     const juce::ScopedLock callbackLock(getCallbackLock());
     if (layerType(layer) != LayerType::nordSample)
         return juce::Result::fail(juce::String::fromUTF8("O tipo da layer mudou durante a importação."));
+    nordSampleEngine.stopLayerSounds(layer);
     const auto result = nordSampleEngine.loadSample(layer, file, std::move(prepared));
     if (result.failed()) return result;
     externalInstruments[(size_t) layer].unload();
@@ -3512,6 +3515,21 @@ void ClassicPlayerAudioProcessor::consumeMidiControlUpdates()
     {
         const auto steps=pendingTimbreSteps[(size_t)layer].exchange(0);
         if(steps!=0)stepLayerTimbre(layer,steps);
+        auto& pendingPath = pendingLibraryPaths[(size_t)layer];
+        if (pendingPath.isNotEmpty())
+        {
+            const auto file = juce::File(pendingPath);
+            pendingPath.clear();
+            // Timer/message thread only: coalesce requests before doing manual-load work.
+            if (layerType(layer) == pendingLibraryTypes[(size_t)layer]
+                && soundFontPath(layer) == pendingLibraryBasePaths[(size_t)layer])
+            {
+                if (layerType(layer) == LayerType::nord)
+                    loadNordPiano(layer, file, layerLibraryCategory(layer));
+                else if (layerType(layer) == LayerType::nordSample)
+                    loadNordSample(layer, file);
+            }
+        }
         const auto muteToggles = pendingLayerMuteToggles[(size_t) layer].exchange(0,
                                                                                    std::memory_order_acq_rel);
         const auto muteState = pendingLayerMuteStates[(size_t) layer].exchange(
@@ -6099,6 +6117,8 @@ void ClassicPlayerAudioProcessor::setStateInformation(const void* data, int size
                 const auto prefix = "layer" + juce::String(i + 1);
                 if(!findParameterState(prefix+"Pan").isValid())writeParameter(prefix+"Pan",0.f);
                 pendingTimbreSteps[(size_t)i].store(0);
+                pendingLibraryPaths[(size_t)i].clear();
+                timbreLibraryCategories[(size_t)i].clear();
                 for(auto& pressed:timbreCCPressed[(size_t)i])pressed.store(false);
                 const auto muteId = "layer" + juce::String(i + 1) + "Muted";
                 if (!findParameterState(muteId).isValid())
@@ -6873,11 +6893,41 @@ void ClassicPlayerAudioProcessor::setElectricPianoConfig(int layer,const Electri
         electricPianoLayerConfigs[(size_t)layer]=ElectricPianoEngine::validated(c);
 }
 
+void ClassicPlayerAudioProcessor::setLayerLibraryCategory(int layer, const juce::String& category)
+{
+    if (!juce::isPositiveAndBelow(layer, Sf2Engine::layerCount)) return;
+    if (timbreLibraryCategories[(size_t)layer] != category)
+        pendingLibraryPaths[(size_t)layer].clear();
+    timbreLibraryCategories[(size_t)layer] = category;
+}
+juce::String ClassicPlayerAudioProcessor::layerLibraryCategory(int layer) const
+{
+    if (!juce::isPositiveAndBelow(layer, Sf2Engine::layerCount)) return {};
+    const auto categories = layerType(layer) == LayerType::nordSample ? nordSampleCategories() : soundFontCategories();
+    const auto selected = timbreLibraryCategories[(size_t)layer];
+    if (categories.contains(selected)) return selected;
+    const auto path = soundFontPath(layer);
+    if (path.isNotEmpty())
+        for (const auto& category : categories)
+        {
+            const auto files = layerType(layer) == LayerType::nordSample ? libraryNordSamples(category) : libraryNordPianos(category);
+            for (const auto& file : files)
+                if (file.getFullPathName() == path) return category;
+        }
+    return categories.isEmpty() ? juce::String{} : categories[0];
+}
+juce::Array<juce::File> ClassicPlayerAudioProcessor::layerTimbreLibrary(int layer) const
+{
+    const auto category = layerLibraryCategory(layer);
+    return layerType(layer) == LayerType::nordSample ? libraryNordSamples(category) : libraryNordPianos(category);
+}
+
 bool ClassicPlayerAudioProcessor::canStepLayerTimbre(int layer) const
 {
     if(!juce::isPositiveAndBelow(layer,activeLayerCount()))return false;
     switch(layerType(layer)){
         case LayerType::electricPiano:case LayerType::analog:case LayerType::hammond:return true;
+        case LayerType::nord:case LayerType::nordSample:return !layerTimbreLibrary(layer).isEmpty();
         case LayerType::sf2:return engine.hasPresets(layer);
         case LayerType::dx7:return dx7PatchCount(layer)>0;
         default:return false;
@@ -6890,6 +6940,8 @@ juce::String ClassicPlayerAudioProcessor::currentLayerTimbreName(int layer) cons
         case LayerType::analog:{const int i=analogPresetIndices[(size_t)layer];return i>=0&&i<32?juce::String(AnalogBrowserPresets::bank[(size_t)i].name):juce::String::fromUTF8("Personalizado");}
         case LayerType::dx7:return dx7PatchName(layer);
         case LayerType::hammond:{const int i=hammondConfig(layer).preset;const auto names=HammondEngine::presetNames();return juce::isPositiveAndBelow(i,names.size())?names[i]:juce::String::fromUTF8("Personalizado");}
+        case LayerType::nord:{const auto piano=sampleEngine.loadedInstrument(layer);return piano && piano->name.isNotEmpty()?piano->name:juce::File(soundFontPath(layer)).getFileNameWithoutExtension();}
+        case LayerType::nordSample:{const auto name=nordSampleEngine.name(layer);return name.isNotEmpty()?name:juce::File(soundFontPath(layer)).getFileNameWithoutExtension();}
         case LayerType::sf2:return engine.getSelectedPresetName(layer);
         default:break;
     }
@@ -6898,6 +6950,18 @@ juce::String ClassicPlayerAudioProcessor::currentLayerTimbreName(int layer) cons
 bool ClassicPlayerAudioProcessor::stepLayerTimbre(int layer,int direction)
 {
     if(!canStepLayerTimbre(layer)||direction==0)return false;
+    if (layerType(layer) == LayerType::nord || layerType(layer) == LayerType::nordSample)
+    {
+        const auto files = layerTimbreLibrary(layer);
+        if (files.isEmpty()) return false;
+        auto& pending = pendingLibraryPaths[(size_t)layer];
+        const auto current = pending.isNotEmpty() ? pending : soundFontPath(layer);
+        const int selected = LayerMix::libraryStepIndex(files, juce::File(current), direction);
+        pendingLibraryBasePaths[(size_t)layer] = soundFontPath(layer);
+        pendingLibraryTypes[(size_t)layer] = layerType(layer);
+        pending = files[selected].getFullPathName();
+        return true;
+    }
     const auto wrap=[direction](int i,int count){return LayerMix::stepIndex(i,direction,count);};
     const auto sf2Presets=layerType(layer)==LayerType::sf2?layerPresets(layer):std::vector<Sf2Engine::Preset>{};
     const juce::ScopedLock lock(getCallbackLock());
@@ -6916,8 +6980,16 @@ bool ClassicPlayerAudioProcessor::stepLayerTimbre(int layer,int direction)
 }
 int ClassicPlayerAudioProcessor::availableLayerOutputs() const
 {
-    if(wrapperType==wrapperType_Standalone)return juce::jlimit(1,9,getMainBusNumOutputChannels()/2);
+    if(wrapperType==wrapperType_Standalone)return LayerMix::outputPairs(getMainBusNumOutputChannels());
     int count=1;
     for(int bus=1;bus<getBusCount(false);++bus)if(getBus(false,bus)->isEnabled())count=bus+1;
     return count;
+}
+
+bool ClassicPlayerAudioProcessor::isLayerOutputAvailable(int bus) const
+{
+    if (bus < 0 || bus >= 9) return false;
+    if (bus == 0) return true;
+    if (wrapperType == wrapperType_Standalone) return bus < availableLayerOutputs();
+    return bus < getBusCount(false) && getBus(false, bus)->isEnabled();
 }

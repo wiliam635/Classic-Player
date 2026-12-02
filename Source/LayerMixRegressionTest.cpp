@@ -10,6 +10,9 @@ static void check(bool ok,const char* text){if(!ok)throw std::runtime_error(text
 int main(int argc,char** argv){try{
     const std::string mode=argc>1?argv[1]:"all";
     if(mode=="all"||mode=="pan"){
+        check(LayerMix::panText(0)=="C" && LayerMix::panText(-50)=="L50" && LayerMix::panText(30)=="R30", "pan readout");
+        check(LayerMix::panText(-1000)=="L100" && LayerMix::panText(1000)=="R100", "pan readout limits");
+        check(LayerMix::panText(.1)=="C", "rounded centre");
         // Render actual piano, then measure the same final gains used by the mixer.
         auto piano=std::make_unique<ep::ElectricPiano>();piano->prepare(48000);piano->noteOn(60,.8f);
         std::vector<float> audio(48000);piano->process(audio.data(),int(audio.size()));
@@ -34,9 +37,25 @@ int main(int argc,char** argv){try{
     if(mode=="all"||mode=="timbre"){
         check(LayerMix::stepIndex(0,-1,7)==6,"previous wrap");check(LayerMix::stepIndex(6,1,7)==0,"next wrap");
         check(LayerMix::stepIndex(-1,-1,7)==6&&LayerMix::stepIndex(-1,1,7)==0,"custom preset navigation");
+        const std::vector<std::string> pianos {"Piano A.npno", "Piano B.npno", "Piano C.npno"};
+        const std::vector<std::string> samples {"Sample A.nsmp", "Sample B.nsmp3"};
+        check(LayerMix::libraryStepIndex(pianos, std::string("Piano C.npno"), 1)==0, "NPNO wrap next");
+        check(LayerMix::libraryStepIndex(pianos, std::string("Piano A.npno"), -1)==2, "NPNO wrap previous");
+        check(LayerMix::libraryStepIndex(samples, std::string("Sample B.nsmp3"), 1)==0, "NSMP category wrap");
+        check(LayerMix::libraryStepIndex(pianos, std::string(), 1)==0, "unloaded starts first");
+        check(LayerMix::libraryStepIndex(pianos, std::string("external.npno"), -1)==2, "external starts last");
+        check(LayerMix::libraryStepIndex(pianos, pianos[1], 8)==0, "accumulated MIDI steps");
+        auto pending = pianos[LayerMix::libraryStepIndex(pianos, pianos[0], 1)];
+        pending = pianos[LayerMix::libraryStepIndex(pianos, pending, 1)];
+        check(pending==pianos[2], "rapid clicks use pending target");
+        check(LayerMix::libraryStepIndex(std::vector<std::string>{}, std::string(), 1)==0, "empty category");
+        check(LayerMix::libraryStepIndex(std::vector<std::string>{"one"}, std::string("one"), -100)==0, "single item category");
         check(LayerMix::stepIndex(2,1,32)==3,"analog next");check(LayerMix::stepIndex(0,1,0)==0,"empty list");
     }
     if(mode=="all"||mode=="outputs"){
+        for(int channels=0;channels<=22;++channels)
+            check(LayerMix::outputPairs(channels)==std::clamp(channels/2,1,9),"standalone output pairs");
+        check(LayerMix::outputPairs(4)==2 && LayerMix::outputPairs(6)==3,"pairs 3-4 and 5-6");
         bool enabled[9]{true,true};float buses[9]{};
         buses[LayerMix::destination(1,enabled,9)]+=.25f;
         check(buses[0]==0&&buses[1]==.25f,"bus isolation");
