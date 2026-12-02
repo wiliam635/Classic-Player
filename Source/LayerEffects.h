@@ -119,6 +119,8 @@ struct LayerReverb
             reverbParametersReady = true;
         }
     }
+    // False after reset(): callers that cache parameters must apply them again.
+    bool isConfigured() const noexcept { return reverbParametersReady; }
     bool shouldProcess() const noexcept
     {
         return targetWet > 0.0f || wetMix.isSmoothing() || wetMix.getCurrentValue() > 0.0f;

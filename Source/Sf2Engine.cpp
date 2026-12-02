@@ -1027,7 +1027,7 @@ void Sf2Engine::process(juce::AudioBuffer<float>& output, const juce::MidiBuffer
         const std::array<float, 4> reverbValues {
             reverbMix, layer.config.reverbSize, layer.config.reverbDamping, layer.config.reverbWidth
         };
-        if (reverbValues != layer.lastReverbParameters)
+        if (reverbValues != layer.lastReverbParameters || !layer.reverb.isConfigured())
         {
             juce::Reverb::Parameters parameters;
             parameters.roomSize = juce::jlimit(0.0f, 1.0f, layer.config.reverbSize / 100.0f);
