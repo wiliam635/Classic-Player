@@ -116,8 +116,8 @@ int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;tr
     check(std::abs(processor->layerConfig(2).pan-processor->layerConfig(0).pan)<1e-5&&processor->layerConfig(2).outputBus==3,"layer preset pan/output remap");
     check(processor->midiLearnCC(2,Target::nextTimbre)==22,"layer preset navigation learn");
     check(processor->electricPianoConfig(2).cc==processor->electricPianoConfig(0).cc,"preset CC remap");
+    check(processor->electricPianoConfig(2).panel.chorusDelay==17&&processor->electricPianoConfig(2).panel.tuning==12,"layer preset panel loaded");
     processor->setStateInformation(state.getData(),int(state.getSize()));
-    check(processor->electricPianoConfig(2).panel.chorusDelay==17,"layer preset panel");
     // Old performances have no ElectricPiano child and retain their old source.
     auto legacy=juce::ValueTree::fromXml(*xml);legacy.setProperty("layerType1",0,nullptr);
     for(int i=legacy.getNumChildren();--i>=0;)if(legacy.getChild(i).hasType("ElectricPiano") || legacy.getChild(i).getProperty("id").toString().endsWith("Pan"))legacy.removeChild(i,nullptr);
