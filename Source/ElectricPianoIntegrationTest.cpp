@@ -19,6 +19,7 @@ int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;tr
     check(root.createDirectory().wasOk(),"storage");
     auto processor=std::make_unique<ClassicPlayerAudioProcessor>(root.getChildFile("data"));
     processor->setLayerType(0,Type::electricPiano);
+    check(std::abs(processor->layerConfig(0).release)<1e-4f,"release da layer deve começar em zero");
     check(processor->electricPianoConfig(0).controls[1]==0,"new release default");
     juce::ValueTree oldPiano("ElectricPiano");oldPiano.setProperty("control1",.63f,nullptr);
     oldPiano.setProperty("control4",1.f,nullptr);oldPiano.setProperty("cc4",1,nullptr);

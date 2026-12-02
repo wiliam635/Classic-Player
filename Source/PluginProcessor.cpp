@@ -2464,6 +2464,7 @@ void ClassicPlayerAudioProcessor::setLayerType(int layer, LayerType type)
         electricPianoEngine.unload(layer);electricPianoLayerConfigs[(size_t)layer]={};
         savedPaths[(size_t)layer].clear();
         auto config=engine.getConfig(layer);config.velocitySensitivityOff=false;config.polyphony=64;engine.setConfig(layer,config);
+        setLayerReleaseControl(layer,0.0f); // o piano elétrico começa com o release da layer em zero
     }
     if (type != LayerType::nordOrgan) nordOrganEngine.unload(layer);
     if (type != LayerType::nordSample) nordSampleEngine.unload(layer);
