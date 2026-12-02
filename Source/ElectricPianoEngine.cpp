@@ -7,20 +7,25 @@ namespace { constexpr double pi=3.14159265358979323846; }
 ElectricPianoEngine::Config ElectricPianoEngine::validated(Config c)
 {
     for(auto& x:c.controls)x=std::isfinite(x)?juce::jlimit(0.f,1.f,x):0.f;
+    for(const auto& p:cr::paramTable) { auto& v=c.panel.*(p.member); v=std::isfinite(v)?juce::jlimit(p.lo,p.hi,v):p.def; if(p.step>0)v=std::round(v); }
     for(size_t i=0;i<c.cc.size();++i){
         if(c.cc[i]<0||c.cc[i]>=120||c.cc[i]==64)c.cc[i]=-1;
         c.channel[i]=juce::jlimit(0,16,c.channel[i]);
     }
-    c.learning=juce::jlimit(-1,5,c.learning);c.preset=juce::jlimit(-1,6,c.preset);
-    if(c.preset>=0&&c.controls!=ep::factoryPresets[(size_t)c.preset])c.preset=-1;return c;
+    c.learning=juce::jlimit(-1,Config::controlCount-1,c.learning);c.preset=juce::jlimit(-1,6,c.preset);
+    if(c.preset>=0&&c.controls!=ep::factoryPresets[(size_t)c.preset])c.preset=-1;
+    const cr::Params defaults;for(const auto& p:cr::paramTable)if(c.panel.*(p.member)!=defaults.*(p.member))c.preset=-1;
+    return c;
 }
 juce::ValueTree ElectricPianoEngine::save(const Config& source,int layer)
 {
     const auto c=validated(source);juce::ValueTree t("ElectricPiano");t.setProperty("layer",layer,nullptr);
-    t.setProperty("version",2,nullptr);t.setProperty("preset",c.preset,nullptr);
+    t.setProperty("version",3,nullptr);t.setProperty("preset",c.preset,nullptr);
     for(int i=0;i<6;++i){t.setProperty("control"+juce::String(i),c.controls[(size_t)i],nullptr);
         t.setProperty("cc"+juce::String(i),c.cc[(size_t)i],nullptr);
         t.setProperty("channel"+juce::String(i),c.channel[(size_t)i],nullptr);}
+    for(const auto& p:cr::paramTable)t.setProperty(p.id,c.panel.*(p.member),nullptr);
+    for(int i=6;i<Config::controlCount;++i){t.setProperty("cc"+juce::String(i),c.cc[(size_t)i],nullptr);t.setProperty("channel"+juce::String(i),c.channel[(size_t)i],nullptr);}
     return t;
 }
 ElectricPianoEngine::Config ElectricPianoEngine::restore(const juce::ValueTree& t)
@@ -33,12 +38,15 @@ ElectricPianoEngine::Config ElectricPianoEngine::restore(const juce::ValueTree& 
         c.cc[(size_t)i]=t.getProperty("cc"+juce::String(i),-1);
         c.channel[(size_t)i]=t.getProperty("channel"+juce::String(i),0);}
 
+    for(const auto& p:cr::paramTable)c.panel.*(p.member)=t.getProperty(p.id,c.panel.*(p.member));
+    for(int i=6;i<Config::controlCount;++i){c.cc[(size_t)i]=t.getProperty("cc"+juce::String(i),-1);c.channel[(size_t)i]=t.getProperty("channel"+juce::String(i),0);}
     return validated(c);
 }
 void ElectricPianoEngine::prepare(double rate,int block)
 {
     sampleRate=juce::jlimit(32000.,192000.,rate);scratch.setSize(2,std::max(1,block));faders.setSize(2,std::max(1,block));
     for(int i=0;i<layerCount;++i){auto& l=layers[(size_t)i];l.piano.prepare(sampleRate);
+        l.panelEffects.prepare(sampleRate);
         l.effects.prepare(sampleRate);l.reverb.setSampleRate(sampleRate);unload(i);}
 }
 void ElectricPianoEngine::unload(int i)
@@ -48,6 +56,7 @@ void ElectricPianoEngine::unload(int i)
     for(auto& g:l.channelGain){g.reset(sampleRate,.02);g.setCurrentAndTargetValue(1);}
     for(auto* g:{&l.gain,&l.pan,&l.level,&l.brightness,&l.drive,&l.depth}){g->reset(sampleRate,.02);g->setCurrentAndTargetValue(0);}
     l.speed.reset(sampleRate,.02);l.speed.setCurrentAndTargetValue(3.f);
+    l.panelEffects.reset();l.pedalEnvelope=0;l.pedal.fill(false);
     l.phase=0;l.tone=0;l.lowpass={};l.compressor={};
     l.eq.reset();l.effects.reset();l.reverb.reset();l.enabled=false;l.tailPending=false;l.quietSamples=0;peaks[(size_t)i].store(0);
 }
@@ -58,16 +67,16 @@ void ElectricPianoEngine::message(int i,const juce::MidiMessage& m,Config& c)
     auto& l=layers[(size_t)i];const int ch=juce::jlimit(0,15,m.getChannel()-1);
     if(m.isController()){
         const int cc=m.getControllerNumber(),v=m.getControllerValue();
-        if(cc==64){l.piano.sustain(c.routing.sustainEnabled&&sustainPedalValue(v)>=64,ch);return;}
+        if(cc==64){const bool down=c.routing.sustainEnabled&&sustainPedalValue(v)>=64;if(down!=l.pedal[(size_t)ch]){l.pedalEnvelope=c.panel.pedalNoise*.008f;l.pedal[(size_t)ch]=down;}l.piano.sustain(down,ch);return;}
         if(cc==120){l.piano.allNotesOff(ch,true);l.notes[(size_t)ch].fill(-1);return;}
         if(cc==123){for(auto& n:l.notes[(size_t)ch]){if(n>=0)l.piano.noteOff(n,ch);n=-1;}return;}
         if(cc==121){l.piano.sustain(false,ch);l.volume[(size_t)ch]=l.expression[(size_t)ch]=1;return;}
         if(cc>=120)return;
         if(cc==11&&(c.routing.nordMorph.volume.pedal!=0||c.routing.nordMorph.cutoff.pedal!=0))return;
-        if(c.learning>=0){for(size_t k=0;k<6;++k)if(c.cc[k]==cc&&c.channel[k]==ch+1)c.cc[k]=-1;
+        if(c.learning>=0){for(size_t k=0;k<c.cc.size();++k)if(c.cc[k]==cc&&c.channel[k]==ch+1)c.cc[k]=-1;
             c.cc[(size_t)c.learning]=cc;c.channel[(size_t)c.learning]=ch+1;c.learning=-1;}
-        bool mapped=false;for(size_t k=0;k<6;++k)if(c.cc[k]==cc&&(c.channel[k]==0||c.channel[k]==ch+1)){
-            c.controls[k]=v/127.f;c.preset=-1;mapped=true;}
+        bool mapped=false;for(size_t k=0;k<c.cc.size();++k)if(c.cc[k]==cc&&(c.channel[k]==0||c.channel[k]==ch+1)){
+            if(k<6)c.controls[k]=v/127.f;else {const auto& p=cr::paramTable[k-6];float value=p.lo+(p.hi-p.lo)*v/127.f;c.panel.*(p.member)=p.step>0?std::round(value):value;}c.preset=-1;mapped=true;}
         if(!mapped){if(cc==1&&c.routing.modulationEnabled){c.controls[5]=v/127.f;c.preset=-1;}if(cc==7&&!c.routing.ignoreChannelVolumeCC7)l.volume[(size_t)ch]=v/127.f;if(cc==11&&!c.routing.ignoreChannelVolumeCC11)l.expression[(size_t)ch]=v/127.f;}
         return;
     }
@@ -77,13 +86,14 @@ void ElectricPianoEngine::message(int i,const juce::MidiMessage& m,Config& c)
     if(!m.isNoteOn()||note<c.routing.lowNote||note>c.routing.highNote||!c.routing.acceptsVelocity(m.getVelocity()))return;
     auto& n=l.notes[(size_t)ch][(size_t)note];if(n>=0)l.piano.noteOff(n,ch);
     n=juce::jlimit(0,127,note+noteShift(c.routing.octave));
-    l.piano.setRelease(std::pow(4.,2*c.controls[1]-1)*std::max(.1,layerReleaseSeconds(c.routing.release)/.2));
+    l.piano.setRelease(std::pow(4.,2*c.controls[1]-1)*std::pow(2.,c.panel.damper/100.)*std::max(.1,layerReleaseSeconds(c.routing.release)/.2));
     float velocity=c.routing.velocitySensitivityOff?100.f/127.f:m.getFloatVelocity();
     if(!c.routing.velocitySensitivityOff){
         if(c.routing.velocityCurve==1)velocity=std::sqrt(velocity);
         else if(c.routing.velocityCurve==2)velocity*=velocity;
         else if(c.routing.velocityCurve==4)velocity=c.routing.velocityTable[(size_t)m.getVelocity()]/127.f;
     }
+    velocity=cr::velocityResponse(velocity,c.panel);
     l.piano.noteOn(n,velocity*c.routing.nordSplit.gain(note),ch);
 }
 void ElectricPianoEngine::process(juce::AudioBuffer<float>& mainOutput,const juce::MidiBuffer& host,
@@ -96,7 +106,7 @@ void ElectricPianoEngine::process(juce::AudioBuffer<float>& mainOutput,const juc
         const juce::MidiBuffer empty;const auto& local=routed?(*routed)[(size_t)i]:empty;
         auto hi=host.cbegin(),li=local.cbegin();
         if(!c.routing.sustainEnabled)for(int ch=0;ch<16;++ch)l.piano.sustain(false,ch);
-        const auto targets=[&]{l.piano.setRelease(std::pow(4.,2*c.controls[1]-1)*std::max(.1,layerReleaseSeconds(c.routing.release)/.2));
+        const auto targets=[&]{l.piano.setVoicing(c.panel.tuning,c.panel.mechNoise,c.panel.timbre,c.panel.hardness,c.panel.strike,c.panel.model);l.piano.setRelease(std::pow(4.,2*c.controls[1]-1)*std::pow(2.,c.panel.damper/100.)*std::max(.1,layerReleaseSeconds(c.routing.release)/.2));
             l.gain.setTargetValue(c.routing.gain);l.pan.setTargetValue(c.routing.pan);
             l.level.setTargetValue(c.controls[0]);l.brightness.setTargetValue(c.controls[2]);l.drive.setTargetValue(c.controls[3]);
             l.depth.setTargetValue(c.controls[5]);l.speed.setTargetValue(.5f+11.5f*c.controls[4]);
@@ -117,6 +127,8 @@ void ElectricPianoEngine::process(juce::AudioBuffer<float>& mainOutput,const juc
                 faders.setSample(0,s,l.gain.getNextValue()*l.level.getNextValue());
                 faders.setSample(1,s,juce::jlimit(-1.f,1.f,l.pan.getNextValue()));
                 float x=0;l.piano.process(&x,1);x*=ep::outputCalibration;
+                if(l.pedalEnvelope>1.e-8f){x+=l.noise.next()*l.pedalEnvelope;l.pedalEnvelope*=float(std::exp(-1./(.012*sampleRate)));}
+                x*=cr::dbToGain(c.panel.level)*(c.panel.volume/.75f);
                 const float drive=l.drive.getNextValue();if(drive>0)x=std::tanh(x*(1+4*drive))/(1+2*drive);
                 const float brightness=l.brightness.getNextValue();
                 const float coefficient=1.f-float(std::exp(-2*pi*(500*std::pow(30.f,brightness))/sampleRate));
@@ -127,6 +139,7 @@ void ElectricPianoEngine::process(juce::AudioBuffer<float>& mainOutput,const juc
                 scratch.setSample(0,s,stereo[0]);
                 scratch.setSample(1,s,stereo[1]);
             }
+            l.panelEffects.process(scratch.getWritePointer(0),scratch.getWritePointer(1),count,c.panel);
             auto fx=c.routing.nordFx;if(fx.chorusMix<=0){fx.chorusMix=c.routing.sf2Chorus;fx.chorusRate=c.routing.sf2ChorusRate;fx.chorusDepth=c.routing.sf2ChorusDepth;}
             // AudioBuffer view restricts effects to the actual final chunk without allocating.
             float* pointers[2]={scratch.getWritePointer(0),scratch.getWritePointer(1)};
@@ -163,5 +176,5 @@ const char* ElectricPianoEngine::presetName(int i)
 }
 void ElectricPianoEngine::applyPreset(Config& c,int i)
 {
-    c.preset=juce::jlimit(0,6,i);c.controls=ep::factoryPresets[(size_t)c.preset];
+    c.preset=juce::jlimit(0,6,i);c.controls=ep::factoryPresets[(size_t)c.preset];c.panel=cr::Params{};
 }

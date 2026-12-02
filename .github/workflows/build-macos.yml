@@ -37,6 +37,9 @@ jobs:
           grep -q 'AnalogBrowserPresets::bank' Source/PluginEditor.cpp
           grep -q 'std::array<Preset, 32>' Source/AnalogBrowserPresets.h
           test -f Source/ElectricPianoEngine.cpp
+          test -f Source/ElectricPiano/AppEffects.h
+          test -f Source/ElectricPiano/AppParams.h
+          test -f Source/ElectricPianoPanelTest.cpp
           test -f Source/ElectricPiano/Parameters.inc
           test -f Source/LayerMix.h
           test -f Source/LayerMixRegressionTest.cpp
@@ -64,7 +67,7 @@ jobs:
 
       - name: Run electric piano regressions
         run: |
-          cmake --build build/macos-compat-arm64 --config Release --target ClassicPlayerElectricPianoTest ClassicPlayerLayerMixTest ClassicPlayerElectricPianoIntegrationTest --parallel 2
+          cmake --build build/macos-compat-arm64 --config Release --target ClassicPlayerElectricPianoTest ClassicPlayerElectricPianoPanelTest ClassicPlayerLayerMixTest ClassicPlayerElectricPianoIntegrationTest --parallel 2
           ctest --test-dir build/macos-compat-arm64 -C Release -R "^electric-piano" --output-on-failure
 
       - name: Package universal app

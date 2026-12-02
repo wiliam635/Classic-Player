@@ -1240,6 +1240,7 @@ void ClassicPlayerAudioProcessor::processBlock(juce::AudioBuffer<float>& hostOut
         analogConfig.routing.portamento = false;
         analogRouting[(size_t) i] = analogConfig;
         pianoRouting[(size_t)i] = electricPianoLayerConfigs[(size_t)i];
+        pianoRouting[(size_t)i].panel.tempo = hostBpm;
         pianoRouting[(size_t)i].routing = config;
         pianoRouting[(size_t)i].routing.ignoreChannelVolumeCC7 = ccVolumeMapped;
         pianoRouting[(size_t)i].routing.ignoreChannelVolumeCC11 = ccExpressionMapped;
@@ -1300,7 +1301,7 @@ void ClassicPlayerAudioProcessor::processBlock(juce::AudioBuffer<float>& hostOut
     electricPianoEngine.process(buffer, midi, pianoRouting, &routedMidiBuffers);
     for(int i=0;i<activeLayers;++i)if(layerType(i)==LayerType::electricPiano){
         auto& stored=electricPianoLayerConfigs[(size_t)i];const auto& live=pianoRouting[(size_t)i];
-        stored.controls=live.controls;stored.preset=live.preset;stored.cc=live.cc;stored.channel=live.channel;stored.learning=live.learning;
+        stored.controls=live.controls;stored.panel=live.panel;stored.preset=live.preset;stored.cc=live.cc;stored.channel=live.channel;stored.learning=live.learning;
     }
     nordOrganEngine.process(buffer, midi, nordOrganRouting, &routedMidiBuffers);
     // MIDI morphs take effect on the next render block, never before their

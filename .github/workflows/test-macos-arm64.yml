@@ -52,7 +52,7 @@ jobs:
             ClassicPlayer_Standalone ClassicPlayer_VST3 \
             ClassicPlayerAudioRegressionTest ClassicPlayerSampleEngineTest \
             ClassicPlayerNordSampleTest ClassicPlayerMasterMidiTest ClassicConverter \
-            ClassicPlayerElectricPianoTest ClassicPlayerLayerMixTest ClassicPlayerElectricPianoIntegrationTest
+            ClassicPlayerElectricPianoTest ClassicPlayerElectricPianoPanelTest ClassicPlayerLayerMixTest ClassicPlayerElectricPianoIntegrationTest
 
       - name: Run regression tests
         run: |

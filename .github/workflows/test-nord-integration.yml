@@ -36,7 +36,7 @@ jobs:
             cmake --preset '${{ matrix.preset }}' ${{ matrix.flags }}
           fi
       - name: Compile actual engines and processor
-        run: cmake --build build/${{ matrix.preset }} --config Release --target ClassicPlayerMasterMidiTest ClassicPlayerAudioRegressionTest ClassicPlayerHammondTest ClassicPlayerElectricPianoTest ClassicPlayerLayerMixTest ClassicPlayerElectricPianoIntegrationTest --parallel 2
+        run: cmake --build build/${{ matrix.preset }} --config Release --target ClassicPlayerMasterMidiTest ClassicPlayerAudioRegressionTest ClassicPlayerHammondTest ClassicPlayerElectricPianoTest ClassicPlayerElectricPianoPanelTest ClassicPlayerLayerMixTest ClassicPlayerElectricPianoIntegrationTest --parallel 2
       - name: Run audio and state regressions
         shell: bash
         run: |

@@ -26,6 +26,7 @@ public:
     void reset() noexcept;
     void allNotesOff(int channel, bool immediate) noexcept;
     void setRelease(double scale) noexcept;
+    void setVoicing(float tuning,float noise,float timbre,float hardness,float strike,float model) noexcept { tuning_=tuning;noise_=noise;timbre_=timbre;hardness_=hardness;strike_=strike;model_=model; }
     void setChannelGain(int channel, float gain) noexcept;
     void noteOn(int note, float velocity, int channel=0) noexcept;
     void noteOff(int note, int channel=0) noexcept;
@@ -54,6 +55,7 @@ private:
         Biquad noise, noiseLow, noiseExtra, noiseLowExtra;
         std::array<Biquad,4> anti;
     };
+    float tuning_=0,noise_=0,timbre_=0,hardness_=0,strike_=0,model_=4;
     Parameters base_;
     std::array<Parameters,128> notes_{};
     std::array<Voice,64> voices_{};

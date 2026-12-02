@@ -54,7 +54,15 @@ int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;tr
     for(int preset=0;preset<7;++preset){ElectricPianoEngine::Config factory;factory.cc[5]=76;
         ElectricPianoEngine::applyPreset(factory,preset);const auto restored=ElectricPianoEngine::restore(ElectricPianoEngine::save(factory,0));
         check(restored.controls==factory.controls&&restored.preset==preset&&restored.cc[5]==76,"factory preset restore");}
-    auto c=processor->electricPianoConfig(0);c.controls={.8f,.6f,.7f,.2f,.5f,0.f};c.cc[2]=74;c.channel[2]=2;
+    // All optional panel properties and their learn assignments survive the common tree.
+    ElectricPianoEngine::Config complete;
+    for(int k=0;k<cr::numParams;++k){const auto& info=cr::paramTable[k];complete.panel.*(info.member)=info.hi;complete.cc[(size_t)k+6]=20+k;complete.channel[(size_t)k+6]=3;}
+    const auto completeRoundTrip=ElectricPianoEngine::restore(ElectricPianoEngine::save(complete,0));
+    for(const auto& info:cr::paramTable)check(completeRoundTrip.panel.*(info.member)==complete.panel.*(info.member),"all panel fields roundtrip");
+    check(completeRoundTrip.cc==complete.cc&&completeRoundTrip.channel==complete.channel,"panel MIDI roundtrip");
+    const cr::Params defaults;
+    for(const auto& info:cr::paramTable)check(migrated.panel.*(info.member)==defaults.*(info.member),"optional panel migration");
+    auto c=processor->electricPianoConfig(0);c.controls={.8f,.6f,.7f,.2f,.5f,0.f};c.cc[2]=74;c.channel[2]=2;c.panel.chorusDelay=17;c.panel.tuning=12;
     processor->setElectricPianoConfig(0,c);
     auto layerRouting=processor->layerConfig(0);layerRouting.pan=-.35f;layerRouting.outputBus=3;processor->setLayerConfig(0,layerRouting);
     using Target=ClassicPlayerAudioProcessor::LearnTarget;
@@ -70,6 +78,7 @@ int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;tr
     check(std::abs(processor->layerConfig(0).pan+.35f)<1e-5&&processor->layerConfig(0).outputBus==3,"pan/output restore");
     check(processor->midiLearnCC(0,Target::pan)==20&&processor->midiLearnCC(0,Target::previousTimbre)==21&&processor->midiLearnCC(0,Target::nextTimbre)==22,"new learn targets restore");
     check(processor->electricPianoConfig(0).controls==c.controls&&processor->electricPianoConfig(0).cc==c.cc,"controls/learn restore");
+    check(processor->electricPianoConfig(0).panel.chorusDelay==17&&processor->electricPianoConfig(0).panel.tuning==12,"processor panel restore");
     juce::File first,second;
     check(processor->saveProgram("Rhodes A",first).wasOk(),"save A");
     check(processor->assignLiveSetSlot(0,0,first).wasOk(),"Live Set A");
@@ -80,6 +89,7 @@ int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;tr
     check(std::abs(processor->electricPianoConfig(0).controls[2]-.7f)<1e-6,"A voicing");
     check(processor->loadProgram(second).wasOk(),"load B");
     check(std::abs(processor->electricPianoConfig(0).controls[2]-.1f)<1e-6,"B voicing");
+    check(processor->electricPianoConfig(0).panel.chorusDelay==17,"program panel restore");
     // Backup must carry the nested engine state without external timbre assets.
     processor->getStateInformation(state);
     const auto preferences=root.getChildFile("preferences.xml");
@@ -92,6 +102,7 @@ int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;tr
     bool binary=false;const auto xml=ClassicBackup::readState(session,binary);check(xml!=nullptr&&binary,"backup session");
     const auto restoredTree=juce::ValueTree::fromXml(*xml);
     check(ElectricPianoEngine::restore(restoredTree.getChildWithName("ElectricPiano")).controls==processor->electricPianoConfig(0).controls,"backup voicing");
+    check(ElectricPianoEngine::restore(restoredTree.getChildWithName("ElectricPiano")).panel.tuning==12,"backup panel");
     // Removing an earlier layer must move engine settings with its source.
     const int added=processor->activeLayerCount();check(processor->addLayer(Type::electricPiano),"add layer");
     processor->setElectricPianoConfig(added,c);processor->setLayerConfig(added,layerRouting);check(processor->removeLayer(0),"remove layer");
@@ -106,6 +117,7 @@ int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;tr
     check(processor->midiLearnCC(2,Target::nextTimbre)==22,"layer preset navigation learn");
     check(processor->electricPianoConfig(2).cc==processor->electricPianoConfig(0).cc,"preset CC remap");
     processor->setStateInformation(state.getData(),int(state.getSize()));
+    check(processor->electricPianoConfig(2).panel.chorusDelay==17,"layer preset panel");
     // Old performances have no ElectricPiano child and retain their old source.
     auto legacy=juce::ValueTree::fromXml(*xml);legacy.setProperty("layerType1",0,nullptr);
     for(int i=legacy.getNumChildren();--i>=0;)if(legacy.getChild(i).hasType("ElectricPiano") || legacy.getChild(i).getProperty("id").toString().endsWith("Pan"))legacy.removeChild(i,nullptr);
