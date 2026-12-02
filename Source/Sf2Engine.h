@@ -102,7 +102,7 @@ public:
         NordMorphSettings nordMorph;
         float gain = 0.8f;
         float pan = 0.0f;
-        int outputBus = 0; // 0 main, 1..8 additional stereo pairs
+        int outputBus = 0; // 0 main, 1..8 additional stereo pairs, 9..26 mono channels
         juce::AudioBuffer<float>* mixDestination = nullptr; // runtime only
         float attack = 5.0f;
         float decayMs = 0.0f; // 0 bypasses the additional ADSR stage for old programs.

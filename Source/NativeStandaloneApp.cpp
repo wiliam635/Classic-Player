@@ -1,3 +1,4 @@
+#include "PluginProcessor.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_gui_extra/juce_gui_extra.h>
 #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
@@ -74,8 +75,9 @@ private:
     {
         if(activeHolder==nullptr || activeHolder->processor==nullptr)return;
         auto* device=activeHolder->deviceManager.getCurrentAudioDevice();
+        static_cast<ClassicPlayerAudioProcessor*>(activeHolder->processor.get())->standalonePhysicalOutputChannels.store(device==nullptr?0:juce::jmin(18,device->getOutputChannelNames().size()));
         if(device==nullptr)return;
-        const int count=juce::jlimit(2,18,(device->getOutputChannelNames().size()/2)*2);
+        const int count=juce::jlimit(2,18,device->getOutputChannelNames().size());
         if(count==configuredOutputs)return;
         configuredOutputs=count;
         activeHolder->stopPlaying();

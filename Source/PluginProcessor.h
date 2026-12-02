@@ -179,6 +179,12 @@ public:
     juce::String layerLibraryCategory(int layer) const;
     juce::Array<juce::File> layerTimbreLibrary(int layer) const;
     juce::String currentLayerTimbreName(int layer) const;
+    // Device channels can be fewer than the internal stereo processing view.
+    std::atomic<int> standalonePhysicalOutputChannels { -1 };
+    int layerOutputChannelCount() const {
+        const int physical=standalonePhysicalOutputChannels.load();
+        return wrapperType==wrapperType_Standalone && physical>=0 ? physical : getMainBusNumOutputChannels();
+    }
     int availableLayerOutputs() const;
     bool isLayerOutputAvailable(int bus) const;
     ElectricPianoEngine::Config electricPianoConfig(int layer) const;

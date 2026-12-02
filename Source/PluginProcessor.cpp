@@ -856,7 +856,7 @@ bool ClassicPlayerAudioProcessor::isBusesLayoutSupported(const BusesLayout& layo
 {
     if(wrapperType==wrapperType_Standalone && layouts.inputBuses.isEmpty() && !layouts.outputBuses.isEmpty()){
         const int channels=layouts.getMainOutputChannelSet().size();
-        if(channels>=2 && channels<=18 && channels%2==0){
+        if(channels>=2 && channels<=18){
             for(int i=1;i<layouts.outputBuses.size();++i)if(!layouts.outputBuses[i].isDisabled())return false;
             return true;
         }
@@ -1363,20 +1363,28 @@ void ClassicPlayerAudioProcessor::processBlock(juce::AudioBuffer<float>& hostOut
     for(int layer=0;layer<activeLayers;++layer){
         auto& mix=layerMixBuffers[(size_t)layer];
         auto& pan=layerPanSmoothing[(size_t)layer];
+        const int requested=LayerMix::validOutput(engine.getConfig(layer).outputBus);
+        const bool mono=LayerMix::isMono(requested);
         pan.setTargetValue(realtimeLayerParameters[(size_t)layer].Pan->load()/100.f);
         for(int sample=0;sample<mix.getNumSamples();++sample){const auto position=pan.getNextValue();
-            for(int ch=0;ch<2;++ch)mix.getWritePointer(ch)[sample]*=LayerMix::panGain(position,ch);}
-        int bus=juce::jlimit(0,8,engine.getConfig(layer).outputBus);
+            if(!mono)for(int ch=0;ch<2;++ch)mix.getWritePointer(ch)[sample]*=LayerMix::panGain(position,ch);}
         const bool standalone=wrapperType==wrapperType_Standalone;
-        if(standalone){if(2*bus+1>=mainBus.getNumChannels())bus=0;}
-        else {bool enabled[9]{};for(int b=0;b<getBusCount(false)&&b<9;++b)enabled[b]=getBus(false,b)->isEnabled();
-            bus=LayerMix::destination(bus,enabled,juce::jmin(9,getBusCount(false)));}
-        auto busView=getBusBuffer(hostOutput,false,standalone?0:bus);
-        float* channels[]={busView.getWritePointer(standalone?bus*2:0),busView.getWritePointer(standalone?bus*2+1:1)};
-        juce::AudioBuffer<float> destination(channels,2,buffer.getNumSamples());
-        for(int ch=0;ch<juce::jmin(2,destination.getNumChannels());++ch)
-            destination.addFrom(ch,0,mix,ch,0,buffer.getNumSamples());
+        bool enabled[9]{};
+        for(int b=0;b<getBusCount(false)&&b<9;++b)enabled[b]=getBus(false,b)->isEnabled();
+        const auto route=LayerMix::route(requested,standalone,layerOutputChannelCount(),enabled,juce::jmin(9,getBusCount(false)));
+        auto busView=getBusBuffer(hostOutput,false,route.bus);
+        if(route.channel>=0){
+            auto* output=busView.getWritePointer(route.channel);
+            for(int sample=0;sample<mix.getNumSamples();++sample)
+                LayerMix::addMono(output[sample],mix.getSample(0,sample),mix.getSample(1,sample));
+        }else{
+            const int offset=standalone && isLayerOutputAvailable(requested) ? requested*2 : 0;
+            for(int ch=0;ch<2;++ch)busView.addFrom(offset+ch,0,mix,ch,0,buffer.getNumSamples());
+        }
     }
+    // Physical channels 1/2 also carry mono destinations 9/10 in Standalone.
+    // They were summed once above; only this stereo view enters the master chain.
+    // Extra physical channels/buses bypass master calibration, EQ and limiter.
     // The master control is calibrated with +6 dB of nominal output gain.
     // With the limiter enabled, its final ceiling keeps this boost clip-safe.
     // With it bypassed, the user accepts peaks above 0 dBFS.
@@ -2208,7 +2216,7 @@ Sf2Engine::LayerConfig ClassicPlayerAudioProcessor::layerConfig(int layer) const
 void ClassicPlayerAudioProcessor::setLayerConfig(int layer, const Sf2Engine::LayerConfig& c) {
     if(!juce::isPositiveAndBelow(layer,Sf2Engine::layerCount))return;
     auto updated=c;updated.pan=std::isfinite(c.pan)?juce::jlimit(-1.f,1.f,c.pan):0.f;
-    updated.mixDestination=nullptr;updated.outputBus=juce::jlimit(0,8,c.outputBus);
+    updated.mixDestination=nullptr;updated.outputBus=LayerMix::validOutput(c.outputBus);
     engine.setConfig(layer,updated);
     if(auto* p=parameters.getParameter("layer"+juce::String(layer+1)+"Pan"))
         p->setValueNotifyingHost(p->convertTo0to1(updated.pan*100.f));
@@ -6463,7 +6471,7 @@ void ClassicPlayerAudioProcessor::setStateInformation(const void* data, int size
                 config.midiChannel = juce::jlimit(0, 16, static_cast<int>(
                     state.getProperty("midiChannel" + juce::String(i),
                         savedType == static_cast<int>(LayerType::drumPads) ? 10 : 0)));
-                config.outputBus=juce::jlimit(0,8,(int)state.getProperty("layerOutput"+juce::String(i+1),0));
+                config.outputBus=LayerMix::validOutput((int)state.getProperty("layerOutput"+juce::String(i+1),0));
                 analogPresetIndices[(size_t)i]=juce::jlimit(-1,31,(int)state.getProperty("analogPresetIndex"+juce::String(i+1),-1));
                 config.pan=realtimeLayerParameters[(size_t)i].Pan->load()/100.f;
                 config.mixDestination=nullptr;
@@ -6980,7 +6988,7 @@ bool ClassicPlayerAudioProcessor::stepLayerTimbre(int layer,int direction)
 }
 int ClassicPlayerAudioProcessor::availableLayerOutputs() const
 {
-    if(wrapperType==wrapperType_Standalone)return LayerMix::outputPairs(getMainBusNumOutputChannels());
+    if(wrapperType==wrapperType_Standalone)return LayerMix::outputPairs(layerOutputChannelCount());
     int count=1;
     for(int bus=1;bus<getBusCount(false);++bus)if(getBus(false,bus)->isEnabled())count=bus+1;
     return count;
@@ -6988,8 +6996,14 @@ int ClassicPlayerAudioProcessor::availableLayerOutputs() const
 
 bool ClassicPlayerAudioProcessor::isLayerOutputAvailable(int bus) const
 {
-    if (bus < 0 || bus >= 9) return false;
+    if (LayerMix::validOutput(bus) != bus) return false;
     if (bus == 0) return true;
+    if (LayerMix::isMono(bus)) {
+        const int channel=bus-9;
+        if(wrapperType==wrapperType_Standalone)return channel<juce::jmin(18,layerOutputChannelCount());
+        const int pair=channel/2;
+        return pair<getBusCount(false) && getBus(false,pair)->isEnabled();
+    }
     if (wrapperType == wrapperType_Standalone) return bus < availableLayerOutputs();
     return bus < getBusCount(false) && getBus(false, bus)->isEnabled();
 }

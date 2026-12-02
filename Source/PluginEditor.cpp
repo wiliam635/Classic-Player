@@ -617,7 +617,7 @@ static constexpr UiTranslation uiTranslations[] {
     { "IMPORTAR PRESET", "IMPORT PRESET", "IMPORTAR PRESET" },
     { "Pan da layer - duplo clique: centro", "Layer pan - double click: centre", "Pan de la capa - doble clic: centro" },
     { "Principal", "Main", "Principal" },
-    { "Dispositivo: só 1 par", "Device: only 1 pair", "Dispositivo: solo 1 par" },
+    { "Dispositivo: menos de 2 canais", "Device: fewer than 2 channels", "Dispositivo: menos de 2 canales" },
     { "Ative buses no host", "Enable host buses", "Active buses en el host" },
     { "Saída única: o dispositivo de áudio tem só um par", "Single output: the audio device has only one pair", "Salida única: el dispositivo de audio solo tiene un par" },
     { "Saída única: ative buses extras no host", "Single output: enable extra buses in the host", "Salida única: active buses adicionales en el host" },
@@ -10290,17 +10290,37 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::updateMeter()
     previousTimbre.setEnabled(canStep);nextTimbre.setEnabled(canStep);
     previousTimbre.setTooltip(localizedUiText(canStep?"Timbre anterior - botão direito: MIDI Learn":"Sem timbres na categoria atual ou tipo sem lista de timbres",activeUiLanguage.load()));
     nextTimbre.setTooltip(localizedUiText(canStep?"Próximo timbre - botão direito: MIDI Learn":"Sem timbres na categoria atual ou tipo sem lista de timbres",activeUiLanguage.load()));
-    const int outputs=processor.availableLayerOutputs();
-    layerOutput.setEnabled(outputs>1);
     const auto language = activeUiLanguage.load();
-    const auto reason = localizedUiText(processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone
-        ? "Saída única: o dispositivo de áudio tem só um par"
-        : "Saída única: ative buses extras no host", language);
-    layerOutput.setTooltip(outputs > 1 ? localizedUiText("Saída da layer", language) : reason);
-    outputStatus.setText(outputs > 1 ? juce::String() : localizedUiText(processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone ? "Dispositivo: só 1 par" : "Ative buses no host", language), juce::dontSendNotification);
-    outputStatus.setTooltip(outputs > 1 ? juce::String() : reason);
-    layerOutput.setSelectedId(processor.layerConfig(index).outputBus+1,juce::dontSendNotification);
-    for(int bus=1;bus<9;++bus)layerOutput.setItemEnabled(bus+1,processor.isLayerOutputAvailable(bus));
+    const bool standalone=processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone;
+    const bool selectable=!standalone || processor.layerOutputChannelCount()>1;
+    // Rebuild only when the device/bus layout or language changes.
+    juce::StringArray labels;
+    std::vector<int> ids;
+    for(int value=0;value<=26;++value){
+        if(!processor.isLayerOutputAvailable(value))continue;
+        juce::String label;
+        if(value<9)label=value==0?localizedUiText("Principal",language):localizedUiText("Saída",language)+" "+juce::String(value+1)+" ("+juce::String(value*2+1)+"-"+juce::String(value*2+2)+")";
+        else {
+            const int channel=value-9;
+            const auto channelWord=language==1?"Channel ":"Canal ";
+            if(standalone)label=juce::String(channelWord)+juce::String(channel+1)+" (mono)";
+            else label=(channel<2?juce::String():localizedUiText("Saída",language)+" "+juce::String(channel/2+1)+" - ")
+                +channelWord+(channel%2==0?"L":"R")+" (mono)";
+        }
+        labels.add(label);ids.push_back(value+1);
+    }
+    bool rebuild=layerOutput.getNumItems()!=labels.size();
+    for(int i=0;!rebuild&&i<labels.size();++i)rebuild=layerOutput.getItemText(i)!=labels[i]||layerOutput.getItemId(i)!=ids[(size_t)i];
+    if(rebuild){layerOutput.clear(juce::dontSendNotification);for(int i=0;i<labels.size();++i)layerOutput.addItem(labels[i],ids[(size_t)i]);}
+    layerOutput.setEnabled(selectable);
+    const auto reason=localizedUiText("Dispositivo: menos de 2 canais",language);
+    layerOutput.setTooltip(selectable?localizedUiText("Saída da layer",language):reason);
+    outputStatus.setText(selectable?juce::String():reason,juce::dontSendNotification);
+    outputStatus.setTooltip(selectable?juce::String():reason);
+    const int destination=processor.layerConfig(index).outputBus;
+    layerOutput.setSelectedId(destination+1,juce::dontSendNotification);
+    layerPan.setAlpha(LayerMix::isMono(destination)?.35f:1.f);
+
     {
         using Target = ClassicPlayerAudioProcessor::LearnTarget;
         const auto offCC = processor.midiLearnCC(index, Target::off);

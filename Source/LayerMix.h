@@ -5,6 +5,23 @@
 #include <string>
 
 namespace LayerMix {
+// Stable state encoding: 0..8 stereo buses; 9..26 physical mono channels.
+inline int validOutput(int value) noexcept { return value >= 0 && value <= 26 ? value : 0; }
+inline bool isMono(int value) noexcept { return value >= 9 && value <= 26; }
+struct Route { int bus; int channel; }; // channel -1 means stereo
+inline Route route(int value, bool standalone, int channels, const bool* enabled, int buses) noexcept
+{
+    value = validOutput(value);
+    const bool mono = isMono(value);
+    const int channel = mono ? value - 9 : 2 * value;
+    const int bus = channel / 2;
+    const bool available = standalone ? channel + (mono ? 0 : 1) < std::min(channels,18)
+        : bus < buses && enabled[bus];
+    return available ? Route{standalone ? 0 : bus, mono ? (standalone ? channel : channel % 2) : -1}
+                     : Route{0,-1};
+}
+// Arithmetic downmix: a centred L=R source retains unity level. Pan is ignored.
+inline void addMono(float& output, float left, float right) noexcept { output += (left + right) * .5f; }
 inline int outputPairs(int channels) noexcept { return std::clamp(channels / 2, 1, 9); }
 inline std::string panText(double value)
 {

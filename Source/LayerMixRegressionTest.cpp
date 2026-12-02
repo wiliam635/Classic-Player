@@ -53,6 +53,25 @@ int main(int argc,char** argv){try{
         check(LayerMix::stepIndex(2,1,32)==3,"analog next");check(LayerMix::stepIndex(0,1,0)==0,"empty list");
     }
     if(mode=="all"||mode=="outputs"){
+        float centred=0,cancelled=0;
+        LayerMix::addMono(centred,.75f,.75f);LayerMix::addMono(cancelled,1.f,-1.f);
+        check(centred==.75f&&cancelled==0,"mono unity and phase cancellation");
+        bool active[9]{true,true,true,true};
+        for(int channels : {2,8,18})for(int ch=0;ch<channels;++ch){
+            const auto r=LayerMix::route(9+ch,true,channels,active,9);
+            check(r.bus==0&&r.channel==ch,"physical mono route");
+            float out[18]{};
+            LayerMix::addMono(out[r.channel],.25f,.75f);
+            check(out[ch]==.5f,"arithmetic mono level");
+            LayerMix::addMono(out[r.channel],.25f,.75f);
+            for(int other=0;other<18;++other)check(out[other]==(other==ch?1.f:0.f),"sum and isolation");
+        }
+        for(int value=0;value<9;++value)check(LayerMix::validOutput(value)==value,"legacy encoding");
+        check(LayerMix::validOutput(-1)==0&&LayerMix::validOutput(27)==0,"invalid encoding");
+        check(LayerMix::route(11,false,2,active,9).bus==1,"extra mono bus");
+        active[1]=false;
+        const auto fallback=LayerMix::route(11,false,2,active,9);
+        check(fallback.bus==0&&fallback.channel==-1,"disabled mono fallback");
         for(int channels=0;channels<=22;++channels)
             check(LayerMix::outputPairs(channels)==std::clamp(channels/2,1,9),"standalone output pairs");
         check(LayerMix::outputPairs(4)==2 && LayerMix::outputPairs(6)==3,"pairs 3-4 and 5-6");
