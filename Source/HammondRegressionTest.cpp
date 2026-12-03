@@ -1753,7 +1753,9 @@ int main(int argc, char** argv)
             float error=0,tail=0,signal=0,jump=0;
             for(size_t i=0;i<a.size();++i){
                 check(std::isfinite(a[i]),"nonfinite audio");error=std::max(error,std::abs(a[i]-b[i]));
-                check(a[i]==d[i],"host/routed mismatch");if(i>14000)tail=std::max(tail,std::abs(a[i]));
+                // Host and routed MIDI at the same block size must match exactly; block sizes are
+                // compared with a tolerance below (vectorised DSP may round differently).
+                check(b[i]==d[i],"host/routed mismatch");if(i>14000)tail=std::max(tail,std::abs(a[i]));
                 signal=std::max(signal,std::abs(a[i]));if(i>0)jump=std::max(jump,std::abs(a[i]-a[i-1]));
             }
             check(error<1e-6,"block-size dependence");check(tail<1e-5,"stuck note");
