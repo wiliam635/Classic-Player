@@ -129,6 +129,9 @@ int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;tr
     processor->setStateInformation(state.getData(),int(state.getSize()));
     ElectricPianoEditorPanel panel(*processor,0);panel.setSize(704,300);
     juce::Image image(juce::Image::ARGB,704,300,true);juce::Graphics g(image);panel.paintEntireComponent(g,true);
+    if(const auto* out=std::getenv("CLASSIC_PLAYER_PANEL_PNG")){panel.setSize(1030,340);
+        const auto shot=panel.createComponentSnapshot(panel.getLocalBounds());juce::PNGImageFormat png;
+        juce::FileOutputStream stream{juce::File(out)};stream.setPosition(0);stream.truncate();png.writeImageToStream(shot,stream);panel.setSize(704,300);}
     // Engine routing, event timestamps, channel learn and output headroom.
     auto engine=std::make_unique<ElectricPianoEngine>();
     std::array<ElectricPianoEngine::Config,ElectricPianoEngine::layerCount> configs {};

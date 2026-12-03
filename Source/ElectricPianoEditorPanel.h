@@ -26,7 +26,7 @@ class ElectricPianoEditorPanel final : public juce::Component, private juce::Tim
     };
 public:
     ElectricPianoEditorPanel(ClassicPlayerAudioProcessor& p,int layer,std::function<juce::String(const juce::String&)> translate=[](const juce::String& key){return key;}):processor(p),index(layer),tr(std::move(translate)){
-        surface.tr=tr;viewport.setViewedComponent(&surface,false);viewport.setScrollBarsShown(true,true);addAndMakeVisible(viewport);
+        surface.tr=tr;holder.addAndMakeVisible(surface);viewport.setViewedComponent(&holder,false);viewport.setScrollBarsShown(true,false);addAndMakeVisible(viewport);
         const std::array<const char*,6> legacy {"VOLUME","RELEASE","TIMBRE","BARK","VARI-PAN RATE","VARI-PAN DEPTH"};
         for(size_t i=0;i<knobs.size();++i){auto& k=knobs[i];k.setLookAndFeel(&look);k.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
             k.setTextBoxStyle(juce::Slider::TextBoxBelow,false,76,18);
@@ -49,7 +49,12 @@ public:
     ~ElectricPianoEditorPanel() override {for(auto& k:knobs)k.setLookAndFeel(nullptr);}
     void resized() override {
         for(int i=0;i<7;++i)presets[(size_t)i].setBounds(8+i*(getWidth()-16)/7,4,(getWidth()-16)/7-2,24);
-        viewport.setBounds(0,32,getWidth(),std::max(0,getHeight()-32));surface.setSize(1100,820);
+        viewport.setBounds(0,32,getWidth(),std::max(0,getHeight()-32));
+        // The design is 1100x820; scale it to the panel width so nothing is cut off at the sides.
+        const int bar=viewport.getScrollBarThickness();
+        const float scale=juce::jlimit(.55f,1.5f,float(std::max(1,getWidth()-bar))/1100.f);
+        surface.setSize(1100,820);surface.setTransform(juce::AffineTransform::scale(scale));
+        holder.setSize(std::max(1,getWidth()-bar),int(820*scale)+4);viewport.setViewPosition(0,viewport.getViewPositionY());
         // Top two rows follow the reference; all remaining functions are below.
         const std::array<const char*,16> front {"tuning","mechNoise","timbre","hardness","strike","damper","level","velCurve","pedalNoise","panSmooth","compThresh","chorusDelay","chorusSpread","phaserRes","phaserSpread","delayPing"};
         int extra=0;
@@ -93,6 +98,6 @@ private:
     ClassicPlayerAudioProcessor& processor;int index;
     std::function<juce::String(const juce::String&)> tr;
     std::array<Knob,ElectricPianoEngine::Config::controlCount> knobs;std::array<juce::Label,ElectricPianoEngine::Config::controlCount> labels;
-    juce::Viewport viewport;juce::TextButton velocityMode;bool velocityDepth=false;
+    struct Holder : juce::Component {} holder;juce::Viewport viewport;juce::TextButton velocityMode;bool velocityDepth=false;
     std::array<juce::TextButton,4> arrows;std::array<juce::TextButton,7> presets;
 };

@@ -431,13 +431,14 @@ void HammondEngine::process(juce::AudioBuffer<float>& mainOutput,const juce::Mid
                 // Wrap integer indices, not a floating-point position. At
                 // 48 kHz a tiny negative rounding error can otherwise round
                 // up to delay.size() after wrapping and read past the buffer.
-                const double offset=(.008+mod*(r?.00045:.00015))*sampleRate;
+                const double offset=(.006+mod*(r?.00012:.00006))*sampleRate;
                 const int whole=(int)std::floor(offset), size=(int)delay.size();
                 const int a=(l.delayPosition-whole+size)%size,b=(a+size-1)%size;
                 const float fraction=(float)(offset-whole);
                 const float value=(delay[(size_t)a]+fraction*(delay[(size_t)b]-delay[(size_t)a]))
-                                  *(.7f+mod*(r?.12f:.08f))*bandGain[r];
-                const float pan=juce::jlimit(-1.f,1.f,mod*(r?1.6f:.25f));
+                                  *(.82f+mod*(r?.05f:.03f))*bandGain[r];
+                // Rotary speaker as a stereo pan: the horn sweeps wide, the drum opposite and narrower.
+                const float pan=juce::jlimit(-1.f,1.f,mod*(r?1.f:-.7f));
                 left+=value*std::sqrt(.5f*(1-pan));right+=value*std::sqrt(.5f*(1+pan));
             }
             l.delayPosition=(l.delayPosition+1)%(int)l.delay[0].size();
