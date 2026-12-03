@@ -151,7 +151,7 @@ public:
             const auto old=processor.hammondConfig(index);
             auto c=HammondEngine::preset(preset.getSelectedId()-2);
             c.routing=old.routing;c.routing.release=0.0f;c.cc=old.cc;c.channel=old.channel;c.level=old.level;
-            c.vibrato=old.vibrato;c.leslieBalance=old.leslieBalance;
+            if(preset.getSelectedId()-2<33){c.vibrato=old.vibrato;c.leslieBalance=old.leslieBalance;}
             processor.setHammondConfig(index,c);refresh();
         };
         // Keep these labels strictly ASCII: some macOS/Windows UI fonts render

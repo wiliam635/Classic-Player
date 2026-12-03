@@ -8,13 +8,18 @@ constexpr double pi = 3.14159265358979323846;
 float unit(float x, float fallback = 0) { return std::isfinite(x) ? juce::jlimit(0.f,1.f,x) : fallback; }
 double hz(int note) { return 440.0 * std::exp2((note - 69) / 12.0); }
 }
-juce::StringArray HammondEngine::presetNames() { return { "Jimmy Gospel","Jazz Ballad","Rock Organ","Percussive B3","Full Drawbar","Jazz Green Onions","The House Is Rockin","The Way It Is","Whiter Shade","Gospel Fullness","Blues 888000000","Cinema Swell","Cathedral Soft","The Ballad","Soul 888","Jazz Rotary","Deep Warmth","Bright Gospel","Soft Strings","Power Chords","Blues Lead","The Boxer","Nights In White","Church Full","Gritty Rock","Funky Clav Organ","Late Night Jazz","Slow Leslie","Fast Leslie","Percussive Jazz","Vintage Combo","Big Theatre","Minimalist" }; }
+juce::StringArray HammondEngine::presetNames() { return { "Jimmy Gospel","Jazz Ballad","Rock Organ","Percussive B3","Full Drawbar","Jazz Green Onions","The House Is Rockin","The Way It Is","Whiter Shade","Gospel Fullness","Blues 888000000","Cinema Swell","Cathedral Soft","The Ballad","Soul 888","Jazz Rotary","Deep Warmth","Bright Gospel","Soft Strings","Power Chords","Blues Lead","The Boxer","Nights In White","Church Full","Gritty Rock","Funky Clav Organ","Late Night Jazz","Slow Leslie","Fast Leslie","Percussive Jazz","Vintage Combo","Big Theatre","Minimalist","B4 Blues","B4 Captain Phlanger","B4 Cool Cats","B4 Distortet Smile","B4 Gospel","B4 No Cry","B4 Purple","B4 Rock Basic","B4 Soul Explosion","B4 Turn On, Drop Out" }; }
 HammondEngine::Config HammondEngine::preset(int index)
 {
-    static const std::array<std::array<int,9>,33> bars {{ {8,8,7,6,8,5,4,3,2},{8,6,8,7,5,4,3,2,1},{8,8,8,8,6,5,4,3,2},{8,7,6,8,7,3,2,1,0},{8,8,8,8,8,8,8,8,8},{8,8,5,6,0,0,0,0,0},{8,8,8,8,8,8,4,0,0},{8,6,8,6,5,0,0,0,0},{8,6,8,7,6,4,3,2,1},{8,8,8,7,8,6,5,4,3},{8,8,8,0,0,0,0,0,0},{8,5,8,7,4,3,2,1,0},{8,4,7,6,4,2,1,0,0},{8,5,8,6,5,3,2,1,0},{8,8,8,0,0,0,0,0,0},{8,6,8,7,5,4,0,0,0},{8,3,7,5,3,2,1,0,0},{8,8,8,8,6,4,3,2,1},{8,4,6,7,5,4,3,2,1},{8,8,8,8,8,6,4,2,0},{8,8,6,0,0,0,0,0,0},{8,6,8,6,5,4,3,2,0},{8,5,8,7,6,4,3,2,1},{8,8,8,8,8,8,6,4,2},{8,8,8,8,7,5,3,1,0},{8,8,6,5,4,2,1,0,0},{8,4,7,6,4,3,2,1,0},{8,6,8,7,5,3,2,1,0},{8,8,8,7,6,4,3,2,1},{8,7,6,8,7,4,2,0,0},{8,5,7,6,4,3,1,0,0},{8,8,8,8,8,7,5,3,1},{8,0,8,0,0,0,0,0,0} }};
-    Config c; c.preset = juce::jlimit(0,32,index); c.bars = bars[(size_t)c.preset];
+    static const std::array<std::array<int,9>,43> bars {{ {8,8,7,6,8,5,4,3,2},{8,6,8,7,5,4,3,2,1},{8,8,8,8,6,5,4,3,2},{8,7,6,8,7,3,2,1,0},{8,8,8,8,8,8,8,8,8},{8,8,5,6,0,0,0,0,0},{8,8,8,8,8,8,4,0,0},{8,6,8,6,5,0,0,0,0},{8,6,8,7,6,4,3,2,1},{8,8,8,7,8,6,5,4,3},{8,8,8,0,0,0,0,0,0},{8,5,8,7,4,3,2,1,0},{8,4,7,6,4,2,1,0,0},{8,5,8,6,5,3,2,1,0},{8,8,8,0,0,0,0,0,0},{8,6,8,7,5,4,0,0,0},{8,3,7,5,3,2,1,0,0},{8,8,8,8,6,4,3,2,1},{8,4,6,7,5,4,3,2,1},{8,8,8,8,8,6,4,2,0},{8,8,6,0,0,0,0,0,0},{8,6,8,6,5,4,3,2,0},{8,5,8,7,6,4,3,2,1},{8,8,8,8,8,8,6,4,2},{8,8,8,8,7,5,3,1,0},{8,8,6,5,4,2,1,0,0},{8,4,7,6,4,3,2,1,0},{8,6,8,7,5,3,2,1,0},{8,8,8,7,6,4,3,2,1},{8,7,6,8,7,4,2,0,0},{8,5,7,6,4,3,1,0,0},{8,8,8,8,8,7,5,3,1},{8,0,8,0,0,0,0,0,0},
+        // Fitted to the Classic Keys B4 recordings (mid/upper keyboard): drive, leakage, click, vibrato, Leslie balance.
+        {8,0,3,0,0,0,0,0,0},{8,0,8,2,0,4,0,0,2},{6,7,8,2,0,0,0,0,0},{5,3,5,4,8,6,6,4,1},{7,7,7,0,0,0,0,0,3},{6,8,3,0,0,3,0,0,0},{8,3,2,1,2,3,3,3,5},{7,7,6,0,0,0,0,0,0},{7,6,8,2,0,0,0,0,0},{8,0,5,0,0,0,0,0,0} }};
+    Config c; c.preset = juce::jlimit(0,42,index); c.bars = bars[(size_t)c.preset];
     c.routing.release = 0.0f;
     c.routing.velocitySensitivityOff = true; // a tonewheel organ ignores velocity (measured on the Logic Vintage B3)
+    // Extra voicing of the recorded B4 sounds (presets 33..42): drive, leakage, click, vibrato, Leslie balance.
+    static const std::array<std::array<float,5>,10> recorded {{ {0.02f,0.30f,0.30f,0,0.70f},{0.00f,0.12f,0.00f,0,0.53f},{0.31f,0.03f,0.07f,0,0.59f},{1.00f,0.09f,0.30f,3,0.47f},{0.52f,0.05f,0.10f,0,0.57f},{0.12f,0.00f,0.30f,0,0.43f},{0.89f,0.30f,0.30f,0,0.57f},{0.00f,0.00f,0.02f,0,0.68f},{0.28f,0.05f,0.00f,0,0.65f},{0.00f,0.30f,0.30f,0,0.70f} }};
+    if(c.preset>=33){const auto& r=recorded[(size_t)c.preset-33];c.drive=r[0];c.leakage=r[1];c.click=r[2];c.vibrato=(int)r[3];c.leslieBalance=r[4];}
     c.leslie = c.preset == 28 ? 2 : 1;
     c.percussion = c.preset == 3 || c.preset == 29 ? 3 : 0;
     return c;
@@ -25,7 +30,7 @@ HammondEngine::Config HammondEngine::validated(Config c)
     c.leslie=juce::jlimit(0,2,c.leslie);
     if(c.percussion!=2 && c.percussion!=3)c.percussion=0;
     c.click=unit(c.click);c.leakage=unit(c.leakage);c.drive=unit(c.drive);c.level=unit(c.level,.75f);
-    c.preset=juce::jlimit(-1,32,c.preset);
+    c.preset=juce::jlimit(-1,42,c.preset);
     for(size_t i=0;i<c.cc.size();++i){
         if(c.cc[i]<0||c.cc[i]>=120||c.cc[i]==64)c.cc[i]=-1;
         c.channel[i]=juce::jlimit(0,16,c.channel[i]);
