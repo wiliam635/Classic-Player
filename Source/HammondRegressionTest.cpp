@@ -1516,7 +1516,7 @@ static void hammondPresetAndWheel()
               &&std::abs(analog.filterReleaseMs)<0.001f,
               "Moog factory preset has nonzero release");
     }
-    for(int preset:{1,3,28,32})
+    for(int preset:{50,53,70,85})
     {
         releaseParameter->setValueNotifyingHost(releaseParameter->convertTo0to1(47.0f));
         auto routing=p->layerConfig(0);routing.release=47.0f;p->setLayerConfig(0,routing);
@@ -1791,7 +1791,7 @@ int main(int argc, char** argv)
         audio.clear();engine->process(audio,midi,c);check(c[0].bars[0]==0,"drawbar CC");
         const auto restored=HammondEngine::restore(HammondEngine::save(c[0],0));
         check(restored.cc==c[0].cc&&restored.bars==c[0].bars,"engine state");
-        check(HammondEngine::presetNames().size()==50&&HammondEngine::preset(28).leslie==2,"presets");
+        check(HammondEngine::presetNames().size()==86&&HammondEngine::preset(28).leslie==2,"presets");
         auto p=std::make_unique<ClassicPlayerAudioProcessor>();
         p->setLayerType(0,ClassicPlayerAudioProcessor::LayerType::hammond);
         p->setHammondConfig(0,c[0]);juce::MemoryBlock state;p->getStateInformation(state);

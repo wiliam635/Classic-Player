@@ -298,7 +298,7 @@ public:
         // The preset selector stays the first child of the panel.
         preset.addItem("Personalizado", 1);
         const auto names = HammondEngine::presetNames();
-        for (int i = 0; i < names.size(); ++i) preset.addItem(names[i], i + 2);
+        for (int i = HammondEngine::firstListedPreset; i < names.size(); ++i) preset.addItem(names[i], i + 2);
         addAndMakeVisible(preset);
         preset.onChange = [this]
         {
@@ -593,7 +593,10 @@ private:
     void refresh()
     {
         const auto c = processor.hammondConfig(index);
-        preset.setSelectedId(c.preset + 2, juce::dontSendNotification);
+        if (c.preset >= 0 && c.preset < HammondEngine::firstListedPreset) // an earlier registration, by name only
+            preset.setText(HammondEngine::presetNames()[c.preset], juce::dontSendNotification);
+        else
+            preset.setSelectedId(c.preset + 2, juce::dontSendNotification);
         for (size_t i = 0; i < 9; ++i)
             if (! bars[i].isMouseButtonDown() && juce::roundToInt(bars[i].getValue()) != c.bars[i])
             { bars[i].setValue(c.bars[i], juce::dontSendNotification); bars[i].repaint(); }

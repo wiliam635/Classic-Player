@@ -1,5 +1,6 @@
 #include "HammondEngine.h"
 #include "LayerEffects.h"
+#include "HammondTonePresets.h"
 #include <algorithm>
 #include <cmath>
 
@@ -9,11 +10,12 @@ float unit(float x, float fallback = 0) { return std::isfinite(x) ? juce::jlimit
 }
 juce::StringArray HammondEngine::presetNames() { juce::StringArray names { "Jimmy Gospel","Jazz Ballad","Rock Organ","Percussive B3","Full Drawbar","Jazz Green Onions","The House Is Rockin","The Way It Is","Whiter Shade","Gospel Fullness","Blues 888000000","Cinema Swell","Cathedral Soft","The Ballad","Soul 888","Jazz Rotary","Deep Warmth","Bright Gospel","Soft Strings","Power Chords","Blues Lead","The Boxer","Nights In White","Church Full","Gritty Rock","Funky Clav Organ","Late Night Jazz","Slow Leslie","Fast Leslie","Percussive Jazz","Vintage Combo","Big Theatre","Minimalist","B4 Blues","B4 Captain Phlanger","B4 Cool Cats","B4 Distortet Smile","B4 Gospel","B4 No Cry","B4 Purple","B4 Rock Basic","B4 Soul Explosion","B4 Turn On, Drop Out" };
     for(const auto& p:OrganEngine::presets())names.add("B3 "+juce::String(p.name));
+    for(const auto& t:HammondTones::list)names.add(t.name);
     return names; }
 // Loudness trim (dB) that evens out the presets: measured with the offline sweep, a C-major chord, Leslie slow.
 static float presetTrim(int preset)
 {
-    static const std::array<float,50> db {{ -0.1f,1.6f,-0.7f,0.8f,-4.3f,3.6f,-2.2f,2.6f,1.4f,-1.3f,2.7f,2.3f,4.4f,2.8f,2.7f,1.8f,5.3f,-0.5f,3.6f,-1.6f,4.4f,2.2f,1.7f,-2.6f,-0.9f,3.1f,4.3f,1.8f,0.2f,0.8f,4.1f,-2.0f,5.3f,14.0f,5.4f,5.1f,0.1f,4.3f,5.3f,3.5f,10.5f,6.9f,13.4f,2.6f,2.8f,-1.5f,-1.4f,7.2f,2.6f,5.8f }};
+    static const std::array<float,86> db {{ -0.1f,1.6f,-0.7f,0.8f,-4.3f,3.6f,-2.2f,2.6f,1.4f,-1.3f,2.7f,2.3f,4.4f,2.8f,2.7f,1.8f,5.3f,-0.5f,3.6f,-1.6f,4.4f,2.2f,1.7f,-2.6f,-0.9f,3.1f,4.3f,1.8f,0.2f,0.8f,4.1f,-2.0f,5.3f,14.0f,5.4f,5.1f,0.1f,4.3f,5.3f,3.5f,10.5f,6.9f,13.4f,2.6f,2.8f,-1.5f,-1.4f,7.2f,2.6f,5.8f,2.0f,5.2f,4.8f,2.9f,2.2f,2.9f,1.5f,7.8f,2.4f,5.6f,-0.9f,2.2f,-1.0f,3.6f,8.4f,3.3f,5.3f,1.1f,5.3f,2.8f,5.1f,7.2f,5.6f,1.3f,2.9f,2.3f,4.1f,0.0f,5.6f,5.9f,1.3f,4.9f,3.0f,3.2f,3.2f,6.0f }};
     return preset<0||preset>=(int)db.size()?1.f:std::pow(10.f,db[(size_t)preset]/20.f);
 }
 HammondEngine::Config HammondEngine::preset(int index)
@@ -22,6 +24,14 @@ HammondEngine::Config HammondEngine::preset(int index)
         // Fitted to the Classic Keys B4 recordings (mid/upper keyboard): drive, leakage, click, vibrato, Leslie balance.
         {8,0,3,0,0,0,0,0,0},{8,0,8,2,0,4,0,0,2},{6,7,8,2,0,0,0,0,0},{5,3,5,4,8,6,6,4,1},{7,7,7,0,0,0,0,0,3},{6,8,3,0,0,3,0,0,0},{8,3,2,1,2,3,3,3,5},{7,7,6,0,0,0,0,0,0},{7,6,8,2,0,0,0,0,0},{8,0,5,0,0,0,0,0,0} }};
     Config c; c.preset = juce::jlimit(0,presetNames().size()-1,index);
+    if(c.preset>=firstListedPreset){
+        const auto& t=HammondTones::list[(size_t)(c.preset-firstListedPreset)];
+        c.routing.release=0.0f;c.routing.velocitySensitivityOff=true;
+        c.bars=t.bars;c.percussion=t.percussion;c.percSoft=t.percSoft;c.percSlow=t.percSlow;
+        c.percLevel=t.percLevel;c.percDecay=t.percDecay;c.vibrato=t.vibrato;c.vibRate=t.vibRate;
+        c.drive=t.drive;c.click=t.click;c.clickOff=t.clickOff;c.leakage=t.leakage;c.organReverb=t.reverb;c.leslie=1;
+        return c;
+    }
     if(c.preset>=43){
         const auto& p=OrganEngine::presets()[(size_t)c.preset-43].params;
         c.routing.release=0.0f;c.routing.velocitySensitivityOff=true;

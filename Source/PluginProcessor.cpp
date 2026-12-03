@@ -6988,7 +6988,10 @@ bool ClassicPlayerAudioProcessor::stepLayerTimbre(int layer,int direction)
         case LayerType::dx7:return selectDx7Patch(layer,wrap(dx7SelectedPatch(layer),dx7PatchCount(layer)));
         case LayerType::analog:{const int i=wrap(analogPresetIndices[(size_t)layer],int(AnalogBrowserPresets::bank.size()));
             resetAnalogSynthVoices(layer);setAnalogSynthConfig(layer,AnalogBrowserPresets::config((size_t)i,layerConfig(layer)));analogPresetIndices[(size_t)layer]=i;break;}
-        case LayerType::hammond:{const auto old=hammondConfig(layer);auto c=HammondEngine::preset(wrap(old.preset,HammondEngine::presetNames().size()));
+        case LayerType::hammond:{const auto old=hammondConfig(layer);constexpr int first=HammondEngine::firstListedPreset;
+            const int count=HammondEngine::presetNames().size()-first;
+            const int current=old.preset>=first?old.preset-first:(direction>0?count-1:0);
+            auto c=HammondEngine::preset(first+wrap(current,count));
             c.cc=old.cc;c.channel=old.channel;setHammondConfig(layer,c);break;}
         default:return false;
     }

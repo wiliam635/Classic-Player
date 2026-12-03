@@ -9144,7 +9144,7 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::showQuickPresetMenu()
     else if (type == ClassicPlayerAudioProcessor::LayerType::hammond)
     {
         const auto names = HammondEngine::presetNames();
-        for (int i = 0; i < names.size(); ++i)
+        for (int i = HammondEngine::firstListedPreset; i < names.size(); ++i)
             menu.addItem(i + 1, names[i], true, i == processor.hammondConfig(index).preset);
     }
     else if (type == ClassicPlayerAudioProcessor::LayerType::analog)

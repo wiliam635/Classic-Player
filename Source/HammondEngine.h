@@ -36,6 +36,9 @@ public:
         float tune = .5f, clickOff = .3f, percLevel = .5f, percDecay = .5f, vibRate = .5f, vibAmount = .5f, hornWidth = .5f, drumWidth = .5f, dryLevel = 0.f;
     };
     static juce::StringArray presetNames();
+    // Earlier registrations keep their index (and level) so saved programs are unchanged;
+    // the selectors list only those from this index on.
+    static constexpr int firstListedPreset = 50;
     static Config preset(int index);
     static Config validated(Config);
     static juce::ValueTree save(const Config&, int layer);
