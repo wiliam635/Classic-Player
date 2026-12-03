@@ -32,6 +32,8 @@ public:
         bool rotaryPower = true;
         int mics = 0;
         float hornSpeed = .5f, drumSpeed = .5f, drumGain = .5f, distance = .3f, reflections = 0.f, acceleration = .5f;
+        // Fine voicing; the defaults keep the previous sound.
+        float tune = .5f, clickOff = .3f, percLevel = .5f, percDecay = .5f, vibRate = .5f, vibAmount = .5f, hornWidth = .5f, drumWidth = .5f, dryLevel = 0.f;
     };
     static juce::StringArray presetNames();
     static Config preset(int index);

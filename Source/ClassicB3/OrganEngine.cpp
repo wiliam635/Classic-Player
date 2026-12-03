@@ -80,6 +80,15 @@ OrganEngine::Params OrganEngine::validated(Params p)
     p.distance = unit(p.distance, d.distance);
     p.reflections = unit(p.reflections, d.reflections);
     p.acceleration = unit(p.acceleration, d.acceleration);
+    p.tune = unit(p.tune, d.tune);
+    p.clickOff = unit(p.clickOff, d.clickOff);
+    p.percLevel = unit(p.percLevel, d.percLevel);
+    p.percDecay = unit(p.percDecay, d.percDecay);
+    p.vibRate = unit(p.vibRate, d.vibRate);
+    p.vibAmount = unit(p.vibAmount, d.vibAmount);
+    p.hornWidth = unit(p.hornWidth, d.hornWidth);
+    p.drumWidth = unit(p.drumWidth, d.drumWidth);
+    p.dryLevel = unit(p.dryLevel, d.dryLevel);
     return p;
 }
 
@@ -106,6 +115,15 @@ juce::ValueTree OrganEngine::toValueTree(const Params& source)
     t.setProperty("distance", p.distance, nullptr);
     t.setProperty("reflections", p.reflections, nullptr);
     t.setProperty("acceleration", p.acceleration, nullptr);
+    t.setProperty("tune", p.tune, nullptr);
+    t.setProperty("clickOff", p.clickOff, nullptr);
+    t.setProperty("percLevel", p.percLevel, nullptr);
+    t.setProperty("percDecay", p.percDecay, nullptr);
+    t.setProperty("vibRate", p.vibRate, nullptr);
+    t.setProperty("vibAmount", p.vibAmount, nullptr);
+    t.setProperty("hornWidth", p.hornWidth, nullptr);
+    t.setProperty("drumWidth", p.drumWidth, nullptr);
+    t.setProperty("dryLevel", p.dryLevel, nullptr);
     return t;
 }
 
@@ -131,6 +149,15 @@ OrganEngine::Params OrganEngine::fromValueTree(const juce::ValueTree& t)
     p.distance = t.getProperty("distance", p.distance);
     p.reflections = t.getProperty("reflections", p.reflections);
     p.acceleration = t.getProperty("acceleration", p.acceleration);
+    p.tune = t.getProperty("tune", p.tune);
+    p.clickOff = t.getProperty("clickOff", p.clickOff);
+    p.percLevel = t.getProperty("percLevel", p.percLevel);
+    p.percDecay = t.getProperty("percDecay", p.percDecay);
+    p.vibRate = t.getProperty("vibRate", p.vibRate);
+    p.vibAmount = t.getProperty("vibAmount", p.vibAmount);
+    p.hornWidth = t.getProperty("hornWidth", p.hornWidth);
+    p.drumWidth = t.getProperty("drumWidth", p.drumWidth);
+    p.dryLevel = t.getProperty("dryLevel", p.dryLevel);
     return validated(p);
 }
 
@@ -227,8 +254,8 @@ void OrganEngine::noteOn(int note, const Params& p)
     if (! anyHeld && p.percussion != 0)    // single-triggered, like the B3
     {
         percHarmonic = p.percussion;
-        percEnv = p.percSoft ? 0.5f : 1.0f;
-        percStep = (float) std::exp(std::log(0.001) / (rate * (p.percSlow ? 1.1 : 0.35)));
+        percEnv = (p.percSoft ? 0.5f : 1.0f) * 2.0f * p.percLevel;
+        percStep = (float) std::exp(std::log(0.001) / (rate * (p.percSlow ? 1.1 : 0.35) * std::pow(4.0, (double) p.percDecay - 0.5)));
     }
 }
 
@@ -250,7 +277,7 @@ void OrganEngine::handle(const juce::MidiMessage& m, const Params& p)
     }
     else if (m.isNoteOff())
     {
-        offNoise = p.click * clickLevel * 0.3f;
+        offNoise = p.click * clickLevel * p.clickOff;
         noteOff(m.getNoteNumber());
     }
     else if (m.isAllNotesOff() || m.isAllSoundOff())
@@ -278,7 +305,7 @@ void OrganEngine::handle(const juce::MidiMessage& m, const Params& p)
 }
 
 // Tonewheels, percussion, leakage and click into mono[start, start + count).
-float OrganEngine::render(int start, int count, const Params& p)
+float OrganEngine::render(int start, int count, const Params& p, double tuning)
 {
     const float attack = 1.0f / (float) (rate * 0.0012);
     const float swellIn = p.attackSeconds > 0.0f ? 1.0f / (float) (rate * p.attackSeconds) : 1.0f;
@@ -349,7 +376,7 @@ float OrganEngine::render(int start, int count, const Params& p)
         {
             if (amp[w] != 0.0f && step[w] > 0)
                 sum += sine(phase[w]) * amp[w] * taper[w] * wheelGain;
-            phase[w] += step[w];
+            phase[w] += step[w] * tuning;
             if (phase[w] >= 1.0) phase[w] -= 1.0;
         }
         mono[(size_t) s] = sum;
@@ -370,9 +397,12 @@ void OrganEngine::process(juce::AudioBuffer<float>& out, const juce::MidiBuffer&
     leakage.setTargetValue(juce::jlimit(0.0f, 1.0f, p.leakage));
     volume.setTargetValue(juce::jlimit(0.0f, 1.0f, p.volume));
     static constexpr std::array<float, 3> depthMs {0.18f, 0.36f, 0.60f};
-    vibDepth.setTargetValue(p.vibrato <= 0 ? 0.0f : depthMs[(size_t) ((p.vibrato - 1) % 3)]);
+    vibDepth.setTargetValue(p.vibrato <= 0 ? 0.0f : depthMs[(size_t) ((p.vibrato - 1) % 3)] * 2.0f * p.vibAmount);
     vibWet.setTargetValue(p.vibrato <= 0 ? 0.0f : p.vibrato <= 3 ? 1.0f : 0.35f);
 
+    const double vibHz = 6.9 * std::exp2((double) p.vibRate - 0.5);
+    // Master tune: half a semitone either way.
+    const double tuning = std::exp2(((double) p.tune - 0.5) / 12.0);
     juce::Reverb::Parameters rp;
     rp.roomSize = 0.55f;
     rp.damping = 0.5f;
@@ -415,7 +445,7 @@ void OrganEngine::process(juce::AudioBuffer<float>& out, const juce::MidiBuffer&
         if (event != midi.cend()) end = juce::jmin(end, juce::jmax(offset + 1, (*event).samplePosition));
         const int count = end - offset;
 
-        render(0, count, p);
+        render(0, count, p, tuning);
 
         // Scanner vibrato / chorus.
         for (int s = 0; s < count; ++s)
@@ -423,7 +453,7 @@ void OrganEngine::process(juce::AudioBuffer<float>& out, const juce::MidiBuffer&
             const float dry = mono[(size_t) s];
             vibLine[(size_t) vibPos] = dry;
             const float wet = vibWet.getNextValue(), depth = vibDepth.getNextValue();
-            vibPhase += 6.9 / rate;
+            vibPhase += vibHz / rate;
             if (vibPhase >= 1.0) vibPhase -= 1.0;
             const float delay = (float) ((0.0008 + 0.001 * depth * (1.0f + sine(vibPhase))) * rate);
             mono[(size_t) s] = dry + wet * (read(vibLine, vibPos, delay) - dry);
@@ -470,20 +500,31 @@ void OrganEngine::process(juce::AudioBuffer<float>& out, const juce::MidiBuffer&
             if (hornPhase >= 1.0) hornPhase -= 1.0;
             if (drumPhase >= 1.0) drumPhase -= 1.0;
 
-            float lr[2];
+            float horns[2], drums[2], walls[2];
             for (int mic = 0; mic < 2; ++mic)
             {
                 const double shift = mic == 0 ? 0.0 : micShift;
                 const auto wrap = [](double a) { return a - std::floor(a); };
                 const float h = sine(wrap(hornPhase + shift)), hc = sine(wrap(hornPhase + shift + 0.25));
                 const float ds = sine(wrap(drumPhase + shift)), dc = sine(wrap(drumPhase + shift + 0.25));
-                const float horn = read(hornLine, rotorPos, (float) ((0.0015 + 0.00022 * swing * h) * rate)) * (0.70f + 0.42f * swing * hc);
-                const float drum = read(drumLine, rotorPos, (float) ((0.0015 + 0.00012 * swing * ds) * rate)) * (0.88f + 0.07f * swing * dc);
+                horns[mic] = read(hornLine, rotorPos, (float) ((0.0015 + 0.00022 * swing * h) * rate)) * (0.70f + 0.42f * swing * hc);
+                drums[mic] = read(drumLine, rotorPos, (float) ((0.0015 + 0.00012 * swing * ds) * rate)) * (0.88f + 0.07f * swing * dc);
                 // Early reflections from the walls around the cabinet.
-                const float walls = room * (read(hornLine, rotorPos, (float) ((mic == 0 ? 0.0071 : 0.0093) * rate))
+                walls[mic] = room * (read(hornLine, rotorPos, (float) ((mic == 0 ? 0.0071 : 0.0093) * rate))
                                             + read(drumLine, rotorPos, (float) ((mic == 0 ? 0.0127 : 0.0111) * rate)));
-                lr[mic] = p.rotaryPower ? horn + drumLevel * drum + walls : y;
             }
+            // Stereo width of each rotor: 0 = mono, 0.5 = as the microphones heard it.
+            const auto widen = [](float (&v)[2], float width)
+            {
+                const float mid = 0.5f * (v[0] + v[1]), side = (v[0] - v[1]) * width;
+                v[0] = mid + side;
+                v[1] = mid - side;
+            };
+            widen(horns, p.hornWidth);
+            widen(drums, p.drumWidth);
+            float lr[2];
+            for (int mic = 0; mic < 2; ++mic)
+                lr[mic] = p.rotaryPower ? horns[mic] + drumLevel * drums[mic] + walls[mic] + p.dryLevel * y : y;
             rotorPos = (rotorPos + 1) % (int) hornLine.size();
             left[s] = lr[0];
             if (right != nullptr) right[s] = lr[1];

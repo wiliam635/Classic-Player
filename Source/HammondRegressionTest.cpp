@@ -1541,6 +1541,16 @@ static void hammondPresetAndWheel()
         p->setStateInformation(state.getData(),(int)state.getSize());
         check(p->hammondConfig(0).preset==preset,"preset identity persistence");
     }
+    {
+        auto voiced=HammondEngine::preset(0);
+        voiced.tune=.7f;voiced.clickOff=.8f;voiced.percLevel=.2f;voiced.percDecay=.9f;voiced.vibRate=.1f;
+        voiced.vibAmount=.6f;voiced.hornWidth=.9f;voiced.drumWidth=.1f;voiced.dryLevel=.4f;
+        const auto back=HammondEngine::restore(HammondEngine::save(voiced,0));
+        check(back.tune==.7f&&back.clickOff==.8f&&back.percLevel==.2f&&back.percDecay==.9f&&back.vibRate==.1f
+              &&back.vibAmount==.6f&&back.hornWidth==.9f&&back.drumWidth==.1f&&back.dryLevel==.4f,"organ voicing persistence");
+        const auto old=HammondEngine::restore(juce::ValueTree("Hammond"));
+        check(old.tune==.5f&&old.clickOff==.3f&&old.percLevel==.5f&&old.dryLevel==0.f,"older programs keep the previous voicing");
+    }
     auto engine=std::make_unique<HammondEngine>();engine->prepare(48000,128);
     auto c=configs();c[0]=HammondEngine::preset(1);c[0].routing.midiChannel=3;
     c[0].routing.modulationEnabled=true; // Match the processor's Hammond layer default.

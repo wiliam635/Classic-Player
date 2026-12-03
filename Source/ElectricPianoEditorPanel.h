@@ -260,6 +260,9 @@ private:
     void learnMenu(int i, juce::Component* target)
     {
         juce::PopupMenu m;
+        const auto current = processor.electricPianoConfig(index);
+        if (current.cc[(size_t) i] >= 0)
+            m.addItem(100, "CC " + juce::String(current.cc[(size_t) i]) + " / CH " + juce::String(current.channel[(size_t) i]), false);
         m.addItem(1, "MIDI Learn");
         m.addItem(2, tr("Remover MIDI Learn"));
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(target),
@@ -292,6 +295,7 @@ private:
         knobs[(size_t) i] = k;
         auto* label = caption(name, area.removeFromTop(14));
         k->setLookAndFeel(&look);
+        k->getProperties().set("midiDedicated", true); // own MIDI menu: no program-wide one on top
         k->setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
         float lo = 0, hi = 1, def = ep::factoryPresets[0][(size_t) (i < 6 ? i : 0)], step = 0;
         juce::String id;
@@ -334,6 +338,7 @@ private:
     void addSwitch(int i, Switch* s, juce::Label* label, int onPage)
     {
         s->learn = [this, i, s] { learnMenu(i, s); };
+        s->getProperties().set("midiDedicated", true);
         s->setTooltip(tr(juce::String::fromUTF8("Botão direito: MIDI Learn")));
         surface.addAndMakeVisible(s);
         switches[(size_t) i] = s;

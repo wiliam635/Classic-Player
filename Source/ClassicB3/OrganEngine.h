@@ -31,6 +31,8 @@ public:
         int mics = 0;                  // 0 wide pair, 1 XY pair, 2 mono
         float hornSpeed = 0.5f, drumSpeed = 0.5f, drumGain = 0.5f, distance = 0.3f,
               reflections = 0.0f, acceleration = 0.5f;
+        // Fine voicing; the defaults keep the previous sound.
+        float tune = .5f, clickOff = .3f, percLevel = .5f, percDecay = .5f, vibRate = .5f, vibAmount = .5f, hornWidth = .5f, drumWidth = .5f, dryLevel = 0.f;
     };
 
     struct Preset { const char* name; Params params; };
@@ -59,7 +61,7 @@ private:
     void handle(const juce::MidiMessage&, const Params&);
     void noteOn(int note, const Params&);
     void noteOff(int note);
-    float render(int start, int count, const Params&);
+    float render(int start, int count, const Params&, double tuning);
     static int wheelFor(int note, int bar);
     float random();
     bool primed = false;

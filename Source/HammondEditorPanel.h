@@ -312,18 +312,19 @@ public:
             // The cabinet set-up is the player's room, not part of a registration.
             c.rotaryPower = old.rotaryPower; c.mics = old.mics; c.hornSpeed = old.hornSpeed; c.drumSpeed = old.drumSpeed;
             c.distance = old.distance; c.reflections = old.reflections; c.acceleration = old.acceleration;
+            c.tune = old.tune; c.hornWidth = old.hornWidth; c.drumWidth = old.drumWidth; c.dryLevel = old.dryLevel;
             if (chosen < 33) { c.vibrato = old.vibrato; c.leslieBalance = old.leslieBalance; }
             if (chosen < 33 || chosen >= 43) c.drumGain = old.drumGain;
             if (chosen < 43) c.organReverb = old.organReverb;
             processor.setHammondConfig(index, c);
             refresh();
         };
-        for (size_t i = 0; i < 2; ++i)
+        for (size_t i = 0; i < tabs.size(); ++i)
         {
-            tabs[i].setButtonText(i == 0 ? "CONSOLE" : "ROTARY");
+            tabs[i].setButtonText(i == 0 ? "CONSOLE" : i == 1 ? "ROTARY" : "AJUSTES");
             tabs[i].setClickingTogglesState(true);
             tabs[i].setRadioGroupId(8310);
-            tabs[i].setConnectedEdges(i == 0 ? juce::Button::ConnectedOnRight : juce::Button::ConnectedOnLeft);
+            tabs[i].setConnectedEdges(i == 0 ? juce::Button::ConnectedOnRight : i == 1 ? juce::Button::ConnectedOnLeft | juce::Button::ConnectedOnRight : juce::Button::ConnectedOnLeft);
             tabs[i].onClick = [this, i] { showTab((int) i); };
             addAndMakeVisible(tabs[i]);
         }
@@ -333,6 +334,16 @@ public:
         view.addAndMakeVisible(holder);
         holder.addAndMakeVisible(console);
         holder.addChildComponent(rotary);
+        holder.addChildComponent(voicing);
+        voicing.draw = [this](juce::Graphics& g)
+        {
+            g.fillAll(juce::Colour(0xff191817));
+            g.setColour(panelDark());
+            g.fillRoundedRectangle(12, 12, 1116, 276, 8);
+            const std::array<const char*, 9> names {"AFINAÇÃO", "CLICK AO SOLTAR", "PERC. VOLUME", "PERC. TEMPO", "VIBRATO VELOC.", "VIBRATO INTENS.", "ESTÉREO CORNETA", "ESTÉREO GRAVE", "SOM SECO"};
+            for (int i = 0; i < 9; ++i)
+                ink(g, translate(juce::String::fromUTF8(names[(size_t) i])), {60 + (i % 5) * 215, 126 + (i / 5) * 136, 120, 18}, 13.0f);
+        };
         console.draw = [](juce::Graphics& g) { paintConsole(g); };
         rotary.draw = [this](juce::Graphics& g) { paintRotary(g); };
 
@@ -384,6 +395,16 @@ public:
         knob(rotary, drumSpeed, &Config::drumSpeed, "drumSpeed", false);
         knob(rotary, acceleration, &Config::acceleration, "acceleration", false);
 
+        knob(voicing, tune, &Config::tune, "tune", false);
+        knob(voicing, clickOff, &Config::clickOff, "clickOff", true);
+        knob(voicing, percLevel, &Config::percLevel, "percLevel", true);
+        knob(voicing, percDecay, &Config::percDecay, "percDecay", true);
+        knob(voicing, vibRate, &Config::vibRate, "vibRate", true);
+        knob(voicing, vibAmount, &Config::vibAmount, "vibAmount", true);
+        knob(voicing, hornWidth, &Config::hornWidth, "hornWidth", false);
+        knob(voicing, drumWidth, &Config::drumWidth, "drumWidth", false);
+        knob(voicing, dryLevel, &Config::dryLevel, "dryLevel", false);
+
         power.onChange = [this](bool on) { edit([on](Config& c) { c.rotaryPower = on; }); };
         mics.addItemList({"Par aberto", "Par XY", "Mono"}, 1);
         mics.onChange = [this] { edit([this](Config& c) { c.mics = juce::jmax(0, mics.getSelectedId() - 1); }); };
@@ -424,13 +445,14 @@ public:
     {
         tabs[0].setBounds(8, 3, 86, 24);
         tabs[1].setBounds(94, 3, 86, 24);
+        tabs[2].setBounds(180, 3, 86, 24);
         preset.setBounds(getWidth() - 258, 3, 250, 24);
         // Both pages are drawn at one size and scaled into the free area.
         const float scale = juce::jmin((float) (getWidth() - 8) / faceWidth, (float) (getHeight() - 32) / faceHeight);
         const int w = (int) (faceWidth * scale), h = (int) (faceHeight * scale);
         view.setBounds((getWidth() - w) / 2, 30, w, h);
         holder.setBounds(view.getLocalBounds());
-        for (auto* face : {&console, &rotary})
+        for (auto* face : {&console, &rotary, &voicing})
         {
             face->setBounds(0, 0, faceWidth, faceHeight);
             face->setTransform(juce::AffineTransform::scale(scale));
@@ -456,11 +478,20 @@ public:
         hornSpeed.setBounds(560, 164, 120, 96);
         drumSpeed.setBounds(730, 164, 120, 96);
         acceleration.setBounds(900, 164, 120, 96);
+        tune.setBounds(60, 28, 120, 96);
+        clickOff.setBounds(275, 28, 120, 96);
+        percLevel.setBounds(490, 28, 120, 96);
+        percDecay.setBounds(705, 28, 120, 96);
+        vibRate.setBounds(920, 28, 120, 96);
+        vibAmount.setBounds(60, 164, 120, 96);
+        hornWidth.setBounds(275, 164, 120, 96);
+        drumWidth.setBounds(490, 164, 120, 96);
+        dryLevel.setBounds(705, 164, 120, 96);
         // MIDI Learn shares the top row, between the page tabs and the presets.
-        target.setBounds(194, 3, 180, 24);
-        learn.setBounds(380, 3, 112, 24);
-        clear.setBounds(498, 3, 80, 24);
-        mapping.setBounds(584, 3, juce::jmax(0, getWidth() - 258 - 590), 24);
+        target.setBounds(278, 3, 140, 24);
+        learn.setBounds(424, 3, 100, 24);
+        clear.setBounds(530, 3, 72, 24);
+        mapping.setBounds(608, 3, juce::jmax(0, getWidth() - 258 - 614), 24);
     }
     void paint(juce::Graphics& g) override { g.fillAll(juce::Colour(0xff161514)); }
 
@@ -494,9 +525,10 @@ private:
         };
         face.addAndMakeVisible(slider);
     }
-    std::array<juce::Slider*, 11> knobSliders()
+    std::array<juce::Slider*, 20> knobSliders()
     {
-        return {&level, &leakage, &reverb, &click, &drive, &drumGain, &reflections, &distance, &hornSpeed, &drumSpeed, &acceleration};
+        return {&level, &leakage, &reverb, &click, &drive, &drumGain, &reflections, &distance, &hornSpeed, &drumSpeed, &acceleration,
+                &tune, &clickOff, &percLevel, &percDecay, &vibRate, &vibAmount, &hornWidth, &drumWidth, &dryLevel};
     }
     static void paintConsole(juce::Graphics& g)
     {
@@ -536,6 +568,7 @@ private:
     {
         console.setVisible(tab == 0);
         rotary.setVisible(tab == 1);
+        voicing.setVisible(tab == 2);
         tabs[(size_t) tab].setToggleState(true, juce::dontSendNotification);
     }
     void applyColours()
@@ -574,8 +607,9 @@ private:
         percThird.setState(percHarmonic == 3);
         power.setState(c.rotaryPower);
         mics.setSelectedId(c.mics + 1, juce::dontSendNotification);
-        const std::array<float, 11> values {c.level, c.leakage, c.organReverb, c.click, c.drive, c.drumGain,
-                                            c.reflections, c.distance, c.hornSpeed, c.drumSpeed, c.acceleration};
+        const std::array<float, 20> values {c.level, c.leakage, c.organReverb, c.click, c.drive, c.drumGain,
+                                            c.reflections, c.distance, c.hornSpeed, c.drumSpeed, c.acceleration,
+                                            c.tune, c.clickOff, c.percLevel, c.percDecay, c.vibRate, c.vibAmount, c.hornWidth, c.drumWidth, c.dryLevel};
         const auto sliders = knobSliders();
         for (size_t i = 0; i < sliders.size(); ++i)
             if (! sliders[i]->isMouseButtonDown()) sliders[i]->setValue(values[i] * 100.0f, juce::dontSendNotification);
@@ -591,9 +625,10 @@ private:
     ClassicPlayerAudioProcessor& processor;
     int index;
     juce::ComboBox preset, target, mics;
-    std::array<juce::TextButton, 2> tabs;
+    std::array<juce::TextButton, 3> tabs;
     juce::Component view, holder;
-    Face console, rotary;
+    Face console, rotary, voicing;
+    juce::Slider tune, clickOff, percLevel, percDecay, vibRate, vibAmount, hornWidth, drumWidth, dryLevel;
     std::array<Drawbar, 9> bars;
     juce::Slider level, leakage, reverb, click, drive, drumGain, reflections, distance, hornSpeed, drumSpeed, acceleration;
     Lever lever, rotaryLever;

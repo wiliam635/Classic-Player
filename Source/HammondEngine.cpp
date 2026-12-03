@@ -57,6 +57,15 @@ HammondEngine::Config HammondEngine::validated(Config c)
     c.learning=juce::jlimit(-1,Config::learnCount-1,c.learning);
     c.vibrato=juce::jlimit(0,6,c.vibrato);
     c.leslieBalance=unit(c.leslieBalance,.5f);
+    c.tune=unit(c.tune,.5f);
+    c.clickOff=unit(c.clickOff,.3f);
+    c.percLevel=unit(c.percLevel,.5f);
+    c.percDecay=unit(c.percDecay,.5f);
+    c.vibRate=unit(c.vibRate,.5f);
+    c.vibAmount=unit(c.vibAmount,.5f);
+    c.hornWidth=unit(c.hornWidth,.5f);
+    c.drumWidth=unit(c.drumWidth,.5f);
+    c.dryLevel=unit(c.dryLevel,0.f);
     return c;
 }
 juce::ValueTree HammondEngine::save(const Config& source, int layer)
@@ -73,6 +82,15 @@ juce::ValueTree HammondEngine::save(const Config& source, int layer)
     t.setProperty("mics",c.mics,nullptr);t.setProperty("hornSpeed",c.hornSpeed,nullptr);t.setProperty("drumSpeed",c.drumSpeed,nullptr);
     t.setProperty("drumGain",c.drumGain,nullptr);t.setProperty("distance",c.distance,nullptr);
     t.setProperty("reflections",c.reflections,nullptr);t.setProperty("acceleration",c.acceleration,nullptr);
+    t.setProperty("tune",c.tune,nullptr);
+    t.setProperty("clickOff",c.clickOff,nullptr);
+    t.setProperty("percLevel",c.percLevel,nullptr);
+    t.setProperty("percDecay",c.percDecay,nullptr);
+    t.setProperty("vibRate",c.vibRate,nullptr);
+    t.setProperty("vibAmount",c.vibAmount,nullptr);
+    t.setProperty("hornWidth",c.hornWidth,nullptr);
+    t.setProperty("drumWidth",c.drumWidth,nullptr);
+    t.setProperty("dryLevel",c.dryLevel,nullptr);
     for(int i=0;i<Config::learnCount;++i){t.setProperty("cc"+juce::String(i),c.cc[(size_t)i],nullptr);
         t.setProperty("channel"+juce::String(i),c.channel[(size_t)i],nullptr);}
     return t;
@@ -90,6 +108,15 @@ HammondEngine::Config HammondEngine::restore(const juce::ValueTree& t)
     c.mics=t.getProperty("mics",0);c.hornSpeed=t.getProperty("hornSpeed",.5f);c.drumSpeed=t.getProperty("drumSpeed",.5f);
     c.drumGain=t.getProperty("drumGain",1.f-c.leslieBalance);c.distance=t.getProperty("distance",.3f);
     c.reflections=t.getProperty("reflections",0.f);c.acceleration=t.getProperty("acceleration",.5f);
+    c.tune=t.getProperty("tune",.5f);
+    c.clickOff=t.getProperty("clickOff",.3f);
+    c.percLevel=t.getProperty("percLevel",.5f);
+    c.percDecay=t.getProperty("percDecay",.5f);
+    c.vibRate=t.getProperty("vibRate",.5f);
+    c.vibAmount=t.getProperty("vibAmount",.5f);
+    c.hornWidth=t.getProperty("hornWidth",.5f);
+    c.drumWidth=t.getProperty("drumWidth",.5f);
+    c.dryLevel=t.getProperty("dryLevel",0.f);
     for(int i=0;i<Config::learnCount;++i){c.cc[(size_t)i]=t.getProperty("cc"+juce::String(i),-1);
         c.channel[(size_t)i]=t.getProperty("channel"+juce::String(i),0);}
     return validated(c);
@@ -132,6 +159,7 @@ OrganEngine::Params HammondEngine::params(const Config& c,int leslie)
     p.volume=.78567f; // unity gain inside the organ; the layer fader and level act afterwards
     p.rotaryPower=c.rotaryPower;p.mics=c.mics;p.hornSpeed=c.hornSpeed;p.drumSpeed=c.drumSpeed;p.drumGain=c.drumGain;
     p.distance=c.distance;p.reflections=c.reflections;p.acceleration=c.acceleration;
+    p.tune=c.tune;p.clickOff=c.clickOff;p.percLevel=c.percLevel;p.percDecay=c.percDecay;p.vibRate=c.vibRate;p.vibAmount=c.vibAmount;p.hornWidth=c.hornWidth;p.drumWidth=c.drumWidth;p.dryLevel=c.dryLevel;
     p.velocityFromNote=true;
     p.releaseSeconds=juce::jmax(.006f,(float)layerReleaseSeconds(c.routing.release));
     // The default Attack (5) keeps the B3 key contacts; only higher values swell in.
