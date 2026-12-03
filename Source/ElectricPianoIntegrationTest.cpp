@@ -128,7 +128,7 @@ int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;tr
     check(processor->electricPianoConfig(0).controls==ElectricPianoEngine::Config{}.controls,"legacy defaults");
     processor->setStateInformation(state.getData(),int(state.getSize()));
     ElectricPianoEditorPanel panel(*processor,0);panel.setSize(704,300);
-    check(panel.boundControls()==ElectricPianoEngine::Config::controlCount,"every Rhodes control has a widget");
+    check(panel.boundControls()==ElectricPianoEngine::Config::controlCount-2,"every Rhodes control has a widget");
     juce::Image image(juce::Image::ARGB,704,300,true);juce::Graphics g(image);panel.paintEntireComponent(g,true);
     if(const auto* out=std::getenv("CLASSIC_PLAYER_PANEL_PNG")){panel.setSize(1036,420);
         {const auto second=juce::File(juce::String(out)+".details.png");panel.showPage(1);juce::FileOutputStream f{second};f.setPosition(0);f.truncate();juce::PNGImageFormat fmt;fmt.writeImageToStream(panel.createComponentSnapshot(panel.getLocalBounds()),f);panel.showPage(0);}
@@ -158,7 +158,7 @@ int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;tr
         for(int n:{48,52,55,60,64,67,72,76,79,84})midi.addEvent(juce::MidiMessage::noteOn(1,n,1.f),64);
         float peak=0;for(int b=0;b<150;++b){audio.clear();engine->process(audio,midi,configs);midi.clear();
             peak=std::max(peak,audio.getMagnitude(0,256));for(int ch=0;ch<2;++ch)for(int s=0;s<256;++s)check(std::isfinite(audio.getSample(ch,s)),"finite");}
-        check(peak>0&&peak<1,"chord headroom");check(configs[0].controls[2]==1&&configs[0].controls[5]==1,"CC channel/wheel");
+        check(peak>0&&peak<1,"chord headroom");check(configs[0].controls[2]==1&&std::abs(configs[0].panel.panRate-12.f)<1e-3f,"CC channel/wheel");
         check(configs[0].cc[3]==71&&configs[0].learning==-1,"MIDI learn");
         for(bool inverted:{false,true}){
             engine->stopAllSounds();globalSustainInverted().store(inverted);

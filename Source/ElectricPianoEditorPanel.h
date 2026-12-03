@@ -118,9 +118,8 @@ public:
                            { ids("phaserRes"), "COLOR" }, { ids("phaserSpread"), "STEREO" } });
         block(0, "VARI-PAN", ids("panOn"), { 8, 282, 508, 134 });
         toggle(ids("panSync"), "SYNC", 0, { 454, 286, 54, 20 });
-        row(0, 18, 308, { { ids("panRate"), "RATE" }, { ids("panDepth"), "INTENSITY" }, { ids("panSmooth"), "SMOOTH" } });
+        row(0, 18, 308, { { ids("panRate"), "RATE (MOD)" }, { ids("panDepth"), "INTENSITY" }, { ids("panSmooth"), "SMOOTH" } });
         selector(ids("panWave"), "WAVE", 0, { 230, 336, 66, 28 }, { "SINE", "TRI", "SQUARE", "SOFT" });
-        row(0, 336, 308, { { 4, "WHEEL RATE" }, { 5, "WHEEL DEPTH" } });
         block(0, "COMP", ids("compOn"), { 522, 282, 232, 134 });
         row(0, 533, 308, { { ids("compAmount"), "AMOUNT" }, { ids("compThresh"), "THRESHOLD" }, { ids("compMakeup"), "MAKEUP" } });
         block(0, "DELAY", ids("delayOn"), { 760, 282, 268, 134 });

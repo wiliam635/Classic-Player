@@ -13,8 +13,11 @@ ElectricPianoEngine::Config ElectricPianoEngine::validated(Config c)
         c.channel[i]=juce::jlimit(0,16,c.channel[i]);
     }
     c.learning=juce::jlimit(-1,Config::controlCount-1,c.learning);c.preset=juce::jlimit(-1,6,c.preset);
-    if(c.preset>=0&&c.controls!=ep::factoryPresets[(size_t)c.preset])c.preset=-1;
-    const cr::Params defaults;for(const auto& p:cr::paramTable)if(c.panel.*(p.member)!=defaults.*(p.member))c.preset=-1;
+    if(c.preset>=0){ // still the factory sound?
+        Config factory;applyPreset(factory,c.preset);
+        if(c.controls!=factory.controls)c.preset=-1;
+        else for(const auto& p:cr::paramTable)if(std::abs(c.panel.*(p.member)-factory.panel.*(p.member))>1e-5f){c.preset=-1;break;}
+    }
     return c;
 }
 juce::ValueTree ElectricPianoEngine::save(const Config& source,int layer)
@@ -77,7 +80,8 @@ void ElectricPianoEngine::message(int i,const juce::MidiMessage& m,Config& c)
             c.cc[(size_t)c.learning]=cc;c.channel[(size_t)c.learning]=ch+1;c.learning=-1;}
         bool mapped=false;for(size_t k=0;k<c.cc.size();++k)if(c.cc[k]==cc&&(c.channel[k]==0||c.channel[k]==ch+1)){
             if(k<6)c.controls[k]=v/127.f;else {const auto& p=cr::paramTable[k-6];float value=p.lo+(p.hi-p.lo)*v/127.f;c.panel.*(p.member)=p.step>0?std::round(value):value;}c.preset=-1;mapped=true;}
-        if(!mapped){if(cc==1&&c.routing.modulationEnabled){c.controls[5]=v/127.f;c.preset=-1;}if(cc==7&&!c.routing.ignoreChannelVolumeCC7)l.volume[(size_t)ch]=v/127.f;if(cc==11&&!c.routing.ignoreChannelVolumeCC11)l.expression[(size_t)ch]=v/127.f;}
+        if(!mapped){if(cc==1&&c.routing.modulationEnabled){ // mod wheel = Vari-Pan rate
+                for(const auto& p:cr::paramTable)if(juce::String(p.id)=="panRate"){c.panel.panRate=p.lo+(p.hi-p.lo)*v/127.f;c.preset=-1;}}if(cc==7&&!c.routing.ignoreChannelVolumeCC7)l.volume[(size_t)ch]=v/127.f;if(cc==11&&!c.routing.ignoreChannelVolumeCC11)l.expression[(size_t)ch]=v/127.f;}
         return;
     }
     if(!m.isNoteOnOrOff())return;
@@ -177,4 +181,6 @@ const char* ElectricPianoEngine::presetName(int i)
 void ElectricPianoEngine::applyPreset(Config& c,int i)
 {
     c.preset=juce::jlimit(0,6,i);c.controls=ep::factoryPresets[(size_t)c.preset];c.panel=cr::Params{};
+    // Presets that moved with the old wheel tremolo now show it on the Vari-Pan block.
+    if(c.controls[5]>0.f){c.panel.panOn=1.f;c.panel.panRate=.5f+11.5f*c.controls[4];c.panel.panDepth=c.controls[5];c.controls[5]=0.f;}
 }
