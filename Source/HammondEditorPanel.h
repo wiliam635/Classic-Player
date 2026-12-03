@@ -508,8 +508,8 @@ private:
         g.setFont(juce::Font(juce::FontOptions(juce::Font::getDefaultSerifFontName(), 34.0f, juce::Font::bold)));
         g.drawText("Classic B3", 28, 244, 210, 38, juce::Justification::centred);
         ink(g, "PERCUSSION", {720, 26, 224, 18}, 13.0f);
-        const std::array<const char*, 4> small {"LEAK", "REVERB", "CLICK", "DRIVE"};
-        for (int i = 0; i < 4; ++i) ink(g, small[(size_t) i], {719 + i * 58, 250, 58, 18}, 13.0f);
+        const std::array<const char*, 4> smallCaptions {"LEAK", "REVERB", "CLICK", "DRIVE"};
+        for (int i = 0; i < 4; ++i) ink(g, smallCaptions[(size_t) i], {719 + i * 58, 250, 58, 18}, 13.0f);
         ink(g, "VOLUME", {974, 192, 136, 18}, 13.0f);
     }
     void paintRotary(juce::Graphics& g) const
