@@ -4,9 +4,55 @@
 #include <fstream>
 #include <sstream>
 #include <iostream>
+#include <cmath>
 static std::vector<double> list(const std::string& text){std::vector<double> v;std::stringstream s(text);std::string item;while(std::getline(s,item,','))v.push_back(std::atof(item.c_str()));return v;}
+
+// Varredura de presets e parametros: imprime pico, RMS, oscilacao de pan e falhas (NaN, silencio, estouro).
+struct Metrics{float peak=0,rms=0,panLo=9,panHi=-9;bool bad=false;};
+static Metrics measure(HammondEngine::Config config,const std::vector<int>& notes,double rate=48000){
+    config=HammondEngine::validated(config);const int block=256,total=int(rate*3);
+    HammondEngine engine;engine.prepare(rate,block);
+    std::array<HammondEngine::Config,HammondEngine::layerCount> configs;configs.fill(config);
+    for(auto& c:configs)c.routing.enabled=false;configs[0].routing.enabled=true;
+    juce::AudioBuffer<float> audio(2,block);juce::MidiBuffer midi;
+    for(int n:notes)midi.addEvent(juce::MidiMessage::noteOn(1,n,1.0f),0);
+    Metrics m;double sum=0;long count=0;
+    for(int done=0;done<total;done+=block){
+        audio.clear();engine.process(audio,midi,configs);midi.clear();
+        double el=0,er=0;
+        for(int i=0;i<block;++i){const float l=audio.getSample(0,i),r=audio.getSample(1,i);
+            if(!std::isfinite(l)||!std::isfinite(r))m.bad=true;
+            m.peak=std::max({m.peak,std::abs(l),std::abs(r)});sum+=.5*(l*l+r*r);++count;el+=l*l;er+=r*r;}
+        if(done>total/3&&el+er>1e-12){const float p=float((er-el)/(er+el));m.panLo=std::min(m.panLo,p);m.panHi=std::max(m.panHi,p);}
+    }
+    m.rms=float(std::sqrt(sum/std::max(1L,count)));return m;
+}
+static void report(const std::string& name,const Metrics& m,int& problems){
+    const float peakDb=20*std::log10(std::max(1e-9f,m.peak)),rmsDb=20*std::log10(std::max(1e-9f,m.rms));
+    const bool flag=m.bad||m.peak>1.f||rmsDb<-70;problems+=flag;
+    std::printf("%-34s pico %6.1f dB  rms %6.1f dB  pan %+.2f..%+.2f %s\n",name.c_str(),peakDb,rmsDb,m.panLo,m.panHi,flag?"  <== PROBLEMA":"");
+}
+static int sweep(){
+    int problems=0;const std::vector<int> chord {48,52,55,60};
+    const auto names=HammondEngine::presetNames();
+    for(int p=0;p<names.size();++p)for(int les=0;les<3;++les){auto c=HammondEngine::preset(p);c.leslie=les;
+        report(names[p].toStdString()+" L"+std::to_string(les),measure(c,chord),problems);}
+    auto base=HammondEngine::preset(0);base.leslie=1;
+    for(float v:{0.f,.25f,.5f,.75f,1.f}){auto c=base;c.level=v;report("level "+std::to_string(v),measure(c,chord),problems);}
+    for(float v:{0.f,.5f,1.f}){auto c=base;c.drive=v;report("drive "+std::to_string(v),measure(c,chord),problems);}
+    for(float v:{0.f,.5f,1.f}){auto c=base;c.click=v;report("click "+std::to_string(v),measure(c,chord),problems);}
+    for(float v:{0.f,.5f,1.f}){auto c=base;c.leakage=v;report("leakage "+std::to_string(v),measure(c,chord),problems);}
+    for(float v:{0.f,.5f,1.f}){auto c=base;c.leslieBalance=v;report("balance "+std::to_string(v),measure(c,chord),problems);}
+    for(int v=0;v<=6;++v){auto c=base;c.vibrato=v;report("vibrato "+std::to_string(v),measure(c,chord),problems);}
+    for(int v:{0,2,3}){auto c=base;c.percussion=v;report("percussao "+std::to_string(v),measure(c,chord),problems);}
+    for(int b=0;b<9;++b){auto c=base;c.bars={};c.bars[(size_t)b]=8;report("so barra "+std::to_string(b+1),measure(c,chord),problems);}
+    {auto c=base;c.bars={8,8,8,8,8,8,8,8,8};c.drive=1;c.level=1;report("TUDO no maximo",measure(c,{36,48,52,55,60,64,67,72}),problems);}
+    std::printf("problemas: %d\n",problems);return problems?3:0;
+}
+
 int main(int argc,char** argv){
     juce::ScopedJuceInitialiser_GUI init;
+    if(argc==2&&std::string(argv[1])=="sweep")return sweep();
     if(argc!=14){std::cerr<<"saida.wav taxa segundos notas barras percussao leslie vibrato click leakage drive level balance\n";return 1;}
     const double rate=std::atof(argv[2]),seconds=std::atof(argv[3]);
     const auto notes=list(argv[4]),bars=list(argv[5]);

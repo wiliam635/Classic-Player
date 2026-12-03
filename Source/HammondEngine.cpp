@@ -9,6 +9,12 @@ float unit(float x, float fallback = 0) { return std::isfinite(x) ? juce::jlimit
 double hz(int note) { return 440.0 * std::exp2((note - 69) / 12.0); }
 }
 juce::StringArray HammondEngine::presetNames() { return { "Jimmy Gospel","Jazz Ballad","Rock Organ","Percussive B3","Full Drawbar","Jazz Green Onions","The House Is Rockin","The Way It Is","Whiter Shade","Gospel Fullness","Blues 888000000","Cinema Swell","Cathedral Soft","The Ballad","Soul 888","Jazz Rotary","Deep Warmth","Bright Gospel","Soft Strings","Power Chords","Blues Lead","The Boxer","Nights In White","Church Full","Gritty Rock","Funky Clav Organ","Late Night Jazz","Slow Leslie","Fast Leslie","Percussive Jazz","Vintage Combo","Big Theatre","Minimalist","B4 Blues","B4 Captain Phlanger","B4 Cool Cats","B4 Distortet Smile","B4 Gospel","B4 No Cry","B4 Purple","B4 Rock Basic","B4 Soul Explosion","B4 Turn On, Drop Out" }; }
+// Loudness trim (dB) that evens out the presets: measured with the offline sweep, a C-major chord, Leslie slow.
+static float presetTrim(int preset)
+{
+    static const std::array<float,43> db {{ 0.0f,0.0f,0.0f,0.0f,-3.1f,3.3f,0.0f,2.2f,0.0f,0.0f,2.3f,1.9f,3.6f,2.2f,2.3f,1.6f,4.1f,0.0f,3.3f,0.0f,3.7f,2.0f,0.0f,-1.7f,0.0f,2.9f,3.5f,1.6f,0.0f,0.0f,3.4f,0.0f,3.6f,12.2f,5.0f,0.0f,-8.0f,-2.0f,4.5f,-5.5f,10.5f,2.6f,11.7f }};
+    return preset<0||preset>=(int)db.size()?1.f:std::pow(10.f,db[(size_t)preset]/20.f);
+}
 HammondEngine::Config HammondEngine::preset(int index)
 {
     static const std::array<std::array<int,9>,43> bars {{ {8,8,7,6,8,5,4,3,2},{8,6,8,7,5,4,3,2,1},{8,8,8,8,6,5,4,3,2},{8,7,6,8,7,3,2,1,0},{8,8,8,8,8,8,8,8,8},{8,8,5,6,0,0,0,0,0},{8,8,8,8,8,8,4,0,0},{8,6,8,6,5,0,0,0,0},{8,6,8,7,6,4,3,2,1},{8,8,8,7,8,6,5,4,3},{8,8,8,0,0,0,0,0,0},{8,5,8,7,4,3,2,1,0},{8,4,7,6,4,2,1,0,0},{8,5,8,6,5,3,2,1,0},{8,8,8,0,0,0,0,0,0},{8,6,8,7,5,4,0,0,0},{8,3,7,5,3,2,1,0,0},{8,8,8,8,6,4,3,2,1},{8,4,6,7,5,4,3,2,1},{8,8,8,8,8,6,4,2,0},{8,8,6,0,0,0,0,0,0},{8,6,8,6,5,4,3,2,0},{8,5,8,7,6,4,3,2,1},{8,8,8,8,8,8,6,4,2},{8,8,8,8,7,5,3,1,0},{8,8,6,5,4,2,1,0,0},{8,4,7,6,4,3,2,1,0},{8,6,8,7,5,3,2,1,0},{8,8,8,7,6,4,3,2,1},{8,7,6,8,7,4,2,0,0},{8,5,7,6,4,3,1,0,0},{8,8,8,8,8,7,5,3,1},{8,0,8,0,0,0,0,0,0},
@@ -257,7 +263,7 @@ void HammondEngine::process(juce::AudioBuffer<float>& mainOutput,const juce::Mid
                 const int b=i==8&&c.percussion?0:c.bars[i];
                 l.bars[i].setTargetValue(b?.085f*std::pow(10.f,(b-8)*3.f/20):0.f);
             }
-            l.gain.setTargetValue(c.routing.gain);l.level.setTargetValue(c.level);
+            l.gain.setTargetValue(c.routing.gain);l.level.setTargetValue(c.level*presetTrim(c.preset));
             l.leakage.setTargetValue(c.leakage);l.drive.setTargetValue(c.drive);
             l.pan.setTargetValue(c.routing.pan);
             l.rotaryDepth.setTargetValue(l.leslie?1.f:0.f);
