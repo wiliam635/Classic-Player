@@ -8,6 +8,7 @@ constexpr float twoPi = juce::MathConstants<float>::twoPi;
 constexpr std::array<int, 9> barOffsets {-12, 7, 0, 12, 19, 24, 28, 31, 36};
 constexpr float wheelGain = 0.055f;   // one drawbar at 8 on one key
 constexpr float outputGain = 0.9f;
+constexpr float clickLevel = 0.40f;
 
 struct SineTable
 {
@@ -21,6 +22,13 @@ struct SineTable
     }
 };
 const SineTable sine;
+
+// Generator taper: the lowest wheels are weaker and the level climbs gently with pitch.
+float wheelTaper(double hz)
+{
+    const float low = (float) (hz * hz / (hz * hz + 45.0 * 45.0));
+    return low * juce::jlimit(0.7f, 1.3f, (float) std::pow(hz / 440.0, 0.14));
+}
 
 float barLevel(int position) { return position <= 0 ? 0.0f : std::pow(10.0f, (float) (position - 8) * 3.0f / 20.0f); }
 }
@@ -154,6 +162,7 @@ void OrganEngine::prepare(double sampleRate, int maxBlock)
     {
         const double hz = 440.0 * std::exp2((lowestWheelNote + i - 69) / 12.0);
         step[(size_t) i] = hz < rate * 0.45 ? hz / rate : 0.0;
+        taper[(size_t) i] = wheelTaper(hz);
     }
     mono.assign((size_t) juce::jmax(1, maxBlock), 0.0f);
     oversampling = std::make_unique<juce::dsp::Oversampling<float>>(
@@ -165,6 +174,8 @@ void OrganEngine::prepare(double sampleRate, int maxBlock)
     for (auto& b : bars) b.reset(rate, 0.01);
     for (auto* s : {&drive, &leakage, &volume, &expression, &midiVolume, &vibDepth, &vibWet}) s->reset(rate, 0.02);
     reverb.setSampleRate(rate);
+    crossover.prepare({rate, (juce::uint32) mono.size(), 1});
+    crossover.setCutoffFrequency(800.0f);
     reset();
 }
 
@@ -182,7 +193,9 @@ void OrganEngine::reset()
     std::fill(hornLine.begin(), hornLine.end(), 0.0f);
     std::fill(drumLine.begin(), drumLine.end(), 0.0f);
     vibPos = rotorPos = 0;
-    hornSpeed = drumSpeed = crossover = dcX = dcY = 0;
+    hornSpeed = drumSpeed = dcX = dcY = lastNoise = offNoise = 0;
+    crossover.reset();
+    hornTop = {};
     if (oversampling) oversampling->reset();
     reverb.reset();
     primed = false;
@@ -210,7 +223,7 @@ void OrganEngine::noteOn(int note, const Params& p)
         c.wheel = wheelFor(note, b);
         c.delay = (int) (random() * p.click * 0.006 * rate);
     }
-    k.noise = p.click * 0.045f;
+    k.noise = p.click * clickLevel;
     if (! anyHeld && p.percussion != 0)    // single-triggered, like the B3
     {
         percHarmonic = p.percussion;
@@ -225,6 +238,7 @@ void OrganEngine::noteOff(int note)
     if (! k.down) return;
     k.down = false;
     k.sustained = sustain;
+    if (! sustain) k.noise = juce::jmax(k.noise, offNoise);   // contacts opening
 }
 
 void OrganEngine::handle(const juce::MidiMessage& m, const Params& p)
@@ -234,7 +248,11 @@ void OrganEngine::handle(const juce::MidiMessage& m, const Params& p)
         noteOn(m.getNoteNumber(), p);
         keys[(size_t) m.getNoteNumber()].gain = p.velocityFromNote ? m.getFloatVelocity() : 1.0f;
     }
-    else if (m.isNoteOff()) noteOff(m.getNoteNumber());
+    else if (m.isNoteOff())
+    {
+        offNoise = p.click * clickLevel * 0.3f;
+        noteOff(m.getNoteNumber());
+    }
     else if (m.isAllNotesOff() || m.isAllSoundOff())
         for (auto& k : keys) k.down = k.sustained = false;
     else if (m.isController())
@@ -324,11 +342,13 @@ float OrganEngine::render(int start, int count, const Params& p)
         percEnv *= percStep;
         if (percEnv < 1.0e-5f) percEnv = 0;
 
-        float sum = noise;
+        // Differenced noise: the click is mostly treble.
+        float sum = noise - 0.85f * lastNoise;
+        lastNoise = noise;
         for (size_t w = 0; w < numWheels; ++w)
         {
             if (amp[w] != 0.0f && step[w] > 0)
-                sum += sine(phase[w]) * amp[w] * wheelGain;
+                sum += sine(phase[w]) * amp[w] * taper[w] * wheelGain;
             phase[w] += step[w];
             if (phase[w] >= 1.0) phase[w] -= 1.0;
         }
@@ -344,14 +364,14 @@ void OrganEngine::process(juce::AudioBuffer<float>& out, const juce::MidiBuffer&
     const int total = out.getNumSamples(), chunk = (int) mono.size();
     if (total <= 0 || chunk <= 0) return;
 
-    for (size_t b = 0; b < 9; ++b)   // the 1' contact is taken by the percussion, as on a B3
-        bars[b].setTargetValue(b == 8 && p.percussion != 0 ? 0.0f : barLevel(p.bars[b]));
+    for (size_t b = 0; b < 9; ++b)   // percussion borrows the 1' contact: it stays, 10 dB down
+        bars[b].setTargetValue(barLevel(p.bars[b]) * (b == 8 && p.percussion != 0 ? 0.32f : 1.0f));
     drive.setTargetValue(juce::jlimit(0.0f, 1.0f, p.drive));
     leakage.setTargetValue(juce::jlimit(0.0f, 1.0f, p.leakage));
     volume.setTargetValue(juce::jlimit(0.0f, 1.0f, p.volume));
     static constexpr std::array<float, 3> depthMs {0.18f, 0.36f, 0.60f};
     vibDepth.setTargetValue(p.vibrato <= 0 ? 0.0f : depthMs[(size_t) ((p.vibrato - 1) % 3)]);
-    vibWet.setTargetValue(p.vibrato <= 0 ? 0.0f : p.vibrato <= 3 ? 1.0f : 0.5f);
+    vibWet.setTargetValue(p.vibrato <= 0 ? 0.0f : p.vibrato <= 3 ? 1.0f : 0.35f);
 
     juce::Reverb::Parameters rp;
     rp.roomSize = 0.55f;
@@ -362,17 +382,17 @@ void OrganEngine::process(juce::AudioBuffer<float>& out, const juce::MidiBuffer&
     reverb.setParameters(rp);
 
     const float hornScale = std::exp2(p.hornSpeed - 0.5f), drumScale = std::exp2(p.drumSpeed - 0.5f);
-    const float hornTarget = hornScale * (p.leslie == 0 ? 0.0f : p.leslie == 1 ? 0.80f : 6.7f);
-    const float drumTarget = drumScale * (p.leslie == 0 ? 0.0f : p.leslie == 1 ? 0.67f : 5.9f);
+    const float hornTarget = hornScale * (p.leslie == 0 ? 0.0f : p.leslie == 1 ? 1.30f : 6.35f);
+    const float drumTarget = drumScale * (p.leslie == 0 ? 0.0f : p.leslie == 1 ? 1.20f : 5.9f);
     const float lag = std::pow(4.0f, 0.5f - p.acceleration);   // higher acceleration = shorter ramps
     const float drumLevel = 2.0f * p.drumGain;
     const float swing = 1.3f - p.distance;                     // far microphones hear less movement
     const float room = 0.45f * p.reflections;
     const double micShift = p.mics == 0 ? 0.30 : p.mics == 1 ? 0.14 : 0.0;
+    const float horn6k = 1.0f - std::exp(-twoPi * 6500.0f / (float) rate);
     // One-pole rotor inertia: the light horn speeds up much quicker than the drum.
     const auto inertia = [this](double seconds) { return 1.0f - (float) std::exp(-1.0 / (rate * seconds)); };
     const float hornUp = inertia(0.35 * lag), hornDown = inertia(0.5 * lag), drumUp = inertia(1.8 * lag), drumDown = inertia(1.5 * lag);
-    const float cross = 1.0f - std::exp(-twoPi * 800.0f / (float) rate);
 
     // The first block after a reset starts at the requested settings instead of ramping up from zero.
     if (! primed)
@@ -436,9 +456,13 @@ void OrganEngine::process(juce::AudioBuffer<float>& out, const juce::MidiBuffer&
             const float y = x - dcX + 0.9995f * dcY;   // DC blocker
             dcX = x;
             dcY = y;
-            crossover += cross * (y - crossover);
-            hornLine[(size_t) rotorPos] = y - crossover;
-            drumLine[(size_t) rotorPos] = crossover;
+            float low = 0, high = 0;
+            crossover.processSample(0, y, low, high);
+            hornTop[0] += horn6k * (high - hornTop[0]);
+            hornTop[1] += horn6k * (hornTop[0] - hornTop[1]);
+            high = hornTop[1];
+            hornLine[(size_t) rotorPos] = high;
+            drumLine[(size_t) rotorPos] = low;
             hornSpeed += (hornTarget - hornSpeed) * (hornTarget > hornSpeed ? hornUp : hornDown);
             drumSpeed += (drumTarget - drumSpeed) * (drumTarget > drumSpeed ? drumUp : drumDown);
             hornPhase += hornSpeed / rate;
@@ -453,8 +477,8 @@ void OrganEngine::process(juce::AudioBuffer<float>& out, const juce::MidiBuffer&
                 const auto wrap = [](double a) { return a - std::floor(a); };
                 const float h = sine(wrap(hornPhase + shift)), hc = sine(wrap(hornPhase + shift + 0.25));
                 const float ds = sine(wrap(drumPhase + shift)), dc = sine(wrap(drumPhase + shift + 0.25));
-                const float horn = read(hornLine, rotorPos, (float) ((0.0012 + 0.00022 * swing * h) * rate)) * (0.70f + 0.42f * swing * hc);
-                const float drum = read(drumLine, rotorPos, (float) ((0.0018 + 0.00012 * swing * ds) * rate)) * (0.88f + 0.18f * swing * dc);
+                const float horn = read(hornLine, rotorPos, (float) ((0.0015 + 0.00022 * swing * h) * rate)) * (0.70f + 0.42f * swing * hc);
+                const float drum = read(drumLine, rotorPos, (float) ((0.0015 + 0.00012 * swing * ds) * rate)) * (0.88f + 0.07f * swing * dc);
                 // Early reflections from the walls around the cabinet.
                 const float walls = room * (read(hornLine, rotorPos, (float) ((mic == 0 ? 0.0071 : 0.0093) * rate))
                                             + read(drumLine, rotorPos, (float) ((mic == 0 ? 0.0127 : 0.0111) * rate)));

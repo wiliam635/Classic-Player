@@ -68,6 +68,10 @@ private:
     double rate = 48000.0;
     std::array<Key, numKeys> keys {};
     std::array<double, numWheels> phase {}, step {};
+    std::array<float, numWheels> taper {};
+    float lastNoise = 0, offNoise = 0;
+    juce::dsp::LinkwitzRileyFilter<float> crossover;
+    std::array<float, 2> hornTop {};
     std::array<juce::SmoothedValue<float>, 9> bars;
     juce::SmoothedValue<float> drive, leakage, volume, expression, midiVolume, vibDepth, vibWet;
     bool sustain = false;
@@ -81,6 +85,6 @@ private:
     std::vector<float> vibLine, hornLine, drumLine;
     int vibPos = 0, rotorPos = 0;
     double vibPhase = 0, hornPhase = 0, drumPhase = 0.37;
-    float hornSpeed = 0, drumSpeed = 0, crossover = 0, dcX = 0, dcY = 0;
+    float hornSpeed = 0, drumSpeed = 0, dcX = 0, dcY = 0;
     juce::Reverb reverb;
 };

@@ -11351,10 +11351,11 @@ static juce::String processorMappingName(const juce::String& token)
     {
         const auto parts = juce::StringArray::fromTokens(token, ":", "");
         const auto target = parts[2].getIntValue();
-        static const char* const pt[] = { "Volume", "Cutoff", "Reverb", "Compressor", "Release", "Mute", "Liga/desliga" };
-        static const char* const en[] = { "Volume", "Cutoff", "Reverb", "Compressor", "Release", "Mute", "On/off" };
-        static const char* const es[] = { "Volumen", "Cutoff", "Reverb", "Compresor", "Release", "Mute", "Encender/apagar" };
-        const auto index = juce::jlimit(0, 6, target);
+        static const char* const pt[] = { "Volume", "Cutoff", "Reverb", "Compressor", "Release", "Mute", "Liga/desliga", "Pan", "Timbre anterior", "Pr\xc3\xb3ximo timbre" };
+        static const char* const en[] = { "Volume", "Cutoff", "Reverb", "Compressor", "Release", "Mute", "On/off", "Pan", "Previous sound", "Next sound" };
+        static const char* const es[] = { "Volumen", "Cutoff", "Reverb", "Compresor", "Release", "Mute", "Encender/apagar", "Pan", "Sonido anterior", "Sonido siguiente" };
+        static_assert(std::size(pt) == (size_t) ClassicPlayerAudioProcessor::LearnTarget::count);
+        const auto index = juce::jlimit(0, (int) std::size(pt) - 1, target);
         return hudTr("Camada ", "Layer ", "Capa ") + juce::String(parts[1].getIntValue() + 1) + kMidHudDot + hudTr(pt[index], en[index], es[index]);
     }
     return token;
@@ -13844,6 +13845,73 @@ private:
     juce::Slider drive;
 };
 
+// Stacked page of the Hammond and Classic Rhodes editors. The popup window shows
+// it as one page; the docked inspector splits the same panels into the layer tabs.
+class EngineEditorPage final : public juce::Component
+{
+public:
+    explicit EngineEditorPage(const juce::String& title)
+    {
+        heading.setText(title, juce::dontSendNotification);
+        heading.setJustificationType(juce::Justification::centred);
+        heading.setColour(juce::Label::textColourId,juce::Colour(text));
+        addAndMakeVisible(heading);
+    }
+    void add(juce::Component* child,int height)
+    {
+        children.add(child);heights.push_back(height);addAndMakeVisible(child);
+    }
+    // Hands the panels over for the dock: 0 SOM, 2 MIDI, 3 EFEITOS.
+    std::vector<juce::Component*> releaseForDock()
+    {
+        std::vector<juce::Component*> panels;
+        for (int i = 0; i < children.size(); ++i)
+        {
+            auto* child = children[i];
+            const int tab = dynamic_cast<LayerRoutingEditorPanel*>(child) != nullptr
+                         || dynamic_cast<LayerInputOptionsPanel*>(child) != nullptr ? 2
+                         : dynamic_cast<SideBySideEditorPanel*>(child) != nullptr ? 3 : 0;
+            removeChildComponent(child);
+            child->setTransform({});
+            child->setSize(1036, heights[(size_t) i]);
+            child->getProperties().set("dockTab", tab);
+            child->getProperties().set("dockFit", true);
+            panels.push_back(child);
+        }
+        children.clear(false);
+        heights.clear();
+        return panels;
+    }
+    void paint(juce::Graphics& g) override
+    {
+        g.fillAll(juce::Colour(panel));
+        paintHeaderRibbon(g, { 4.0f, 0.0f, 180.0f, 38.0f });
+        paintHeaderRibbon(g, { (float)getWidth() - 184.0f, 0.0f, 180.0f, 38.0f });
+        for (auto* child : children)
+            paintControlCard(g, child->getBoundsInParent().toFloat().expanded(2.0f, 1.0f));
+    }
+    void resized() override
+    {
+        heading.setBounds(12,1,getWidth()-24,24);
+        int desiredHeight = 28;
+        for (const auto h : heights) desiredHeight += h + 2;
+        const auto scale = juce::jmin(1.0f, (float)getHeight() / (float)desiredHeight);
+        const auto logicalWidth = juce::roundToInt(getWidth() / scale);
+        int y = 28;
+        for (int i = 0; i < children.size(); ++i)
+        {
+            children[i]->setTransform(juce::AffineTransform());
+            children[i]->setBounds(12, y, logicalWidth - 24, heights[(size_t)i]);
+            children[i]->setTransform(juce::AffineTransform::scale(scale));
+            y += heights[(size_t)i] + 2;
+        }
+    }
+private:
+    juce::OwnedArray<juce::Component> children;
+    std::vector<int> heights;
+    juce::Label heading;
+};
+
 std::unique_ptr<juce::Component> createHammondEditorContent(ClassicPlayerAudioProcessor& processor,
                                                              int index,
                                                              std::function<void()> reverbCallback,
@@ -13853,50 +13921,8 @@ std::unique_ptr<juce::Component> createHammondEditorContent(ClassicPlayerAudioPr
                                                              std::function<void()> saveLayerCallback,
                                                              std::function<void()> loadLayerCallback)
 {
-    class Content final : public juce::Component
-    {
-    public:
-        Content()
-        {
-            heading.setText(juce::String::fromUTF8("ÓRGÃO TONEWHEEL · 9 DRAWBARS · LESLIE E PERCUSSÃO"),
-                            juce::dontSendNotification);
-            heading.setJustificationType(juce::Justification::centred);
-            heading.setColour(juce::Label::textColourId,juce::Colour(text));
-            addAndMakeVisible(heading);
-        }
-        void add(juce::Component* child,int height)
-        {
-            children.add(child);heights.push_back(height);addAndMakeVisible(child);
-        }
-        void paint(juce::Graphics& g) override
-        {
-            g.fillAll(juce::Colour(panel));
-            paintHeaderRibbon(g, { 4.0f, 0.0f, 180.0f, 38.0f });
-            paintHeaderRibbon(g, { (float)getWidth() - 184.0f, 0.0f, 180.0f, 38.0f });
-            for (auto* child : children)
-                paintControlCard(g, child->getBoundsInParent().toFloat().expanded(2.0f, 1.0f));
-        }
-        void resized() override
-        {
-            heading.setBounds(12,1,getWidth()-24,24);
-            int desiredHeight = 28;
-            for (const auto h : heights) desiredHeight += h + 2;
-            const auto scale = juce::jmin(1.0f, (float)getHeight() / (float)desiredHeight);
-            const auto logicalWidth = juce::roundToInt(getWidth() / scale);
-            int y = 28;
-            for (int i = 0; i < children.size(); ++i)
-            {
-                children[i]->setTransform(juce::AffineTransform());
-                children[i]->setBounds(12, y, logicalWidth - 24, heights[(size_t)i]);
-                children[i]->setTransform(juce::AffineTransform::scale(scale));
-                y += heights[(size_t)i] + 2;
-            }
-        }
-        juce::OwnedArray<juce::Component> children;
-        std::vector<int> heights;
-        juce::Label heading;
-    };
-    auto content=std::make_unique<Content>();
+    auto content=std::make_unique<EngineEditorPage>(
+        juce::String::fromUTF8("ÓRGÃO TONEWHEEL · 9 DRAWBARS · LESLIE E PERCUSSÃO"));
     auto* hammondPanel = new HammondEditorPanel(processor,index);
     hammondPanel->setUiTextTranslator([](const juce::String& value)
     {
@@ -13929,10 +13955,12 @@ std::unique_ptr<juce::Component> createHammondEditorContent(ClassicPlayerAudioPr
         for(int i=0;i<7;++i)if(auto* p=processor.parameters.getParameter(prefix+names[(size_t)i]))
             p->setValueNotifyingHost(p->convertTo0to1(common->value(i)));
     });
+    auto* learnPanel=new LayerMidiLearnPanel(processor,index);
+    learnPanel->getProperties().set("learnPanel", true);
     content->add(new SideBySideEditorPanel(
         new LayerEffectButtons(std::move(reverbCallback), std::move(compressorCallback),
                                {}, std::move(eqCallback)),
-        new LayerMidiLearnPanel(processor,index), 1032, 45), 45);
+        learnPanel, 1032, 45), 45);
     content->setSize(1060,708);
     return content;
 }
@@ -13950,8 +13978,8 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::showHammondEditor()
             [dockSafe] { if (dockSafe != nullptr) dockSafe->showEqEditor(); },
             [dockSafe] { if (dockSafe != nullptr) dockSafe->saveLayerPreset(); },
             [dockSafe] { if (dockSafe != nullptr) dockSafe->loadLayerPreset(); });
-        content->setSize(1060, 708);
-        dockCallback(layerTitle.getText(), { content.release() }, 1060, true);
+        dockCallback(layerTitle.getText(),
+                     static_cast<EngineEditorPage&>(*content).releaseForDock(), 1060, false);
         return;
     }
     class Window final : public juce::DocumentWindow
@@ -14021,51 +14049,9 @@ std::unique_ptr<juce::Component> createElectricPianoEditorContent(ClassicPlayerA
                                                              std::function<void()> saveLayerCallback,
                                                              std::function<void()> loadLayerCallback)
 {
-    class Content final : public juce::Component
-    {
-    public:
-        Content()
-        {
-            heading.setText(localizedUiText("PIANO ELÉTRICO - TIMBRE - BARK - VARI-PAN",activeUiLanguage.load()),
-                            juce::dontSendNotification);
-            heading.setJustificationType(juce::Justification::centred);
-            heading.setColour(juce::Label::textColourId,juce::Colour(text));
-            addAndMakeVisible(heading);
-        }
-        void add(juce::Component* child,int height)
-        {
-            children.add(child);heights.push_back(height);addAndMakeVisible(child);
-        }
-        void paint(juce::Graphics& g) override
-        {
-            g.fillAll(juce::Colour(panel));
-            paintHeaderRibbon(g, { 4.0f, 0.0f, 180.0f, 38.0f });
-            paintHeaderRibbon(g, { (float)getWidth() - 184.0f, 0.0f, 180.0f, 38.0f });
-            for (auto* child : children)
-                paintControlCard(g, child->getBoundsInParent().toFloat().expanded(2.0f, 1.0f));
-        }
-        void resized() override
-        {
-            heading.setBounds(12,1,getWidth()-24,24);
-            int desiredHeight = 28;
-            for (const auto h : heights) desiredHeight += h + 2;
-            const auto scale = juce::jmin(1.0f, (float)getHeight() / (float)desiredHeight);
-            const auto logicalWidth = juce::roundToInt(getWidth() / scale);
-            int y = 28;
-            for (int i = 0; i < children.size(); ++i)
-            {
-                children[i]->setTransform(juce::AffineTransform());
-                children[i]->setBounds(12, y, logicalWidth - 24, heights[(size_t)i]);
-                children[i]->setTransform(juce::AffineTransform::scale(scale));
-                y += heights[(size_t)i] + 2;
-            }
-        }
-        juce::OwnedArray<juce::Component> children;
-        std::vector<int> heights;
-        juce::Label heading;
-    };
-    auto content=std::make_unique<Content>();
-    content->add(new ElectricPianoEditorPanel(processor,index,[](const juce::String& key){return localizedUiText(key,activeUiLanguage.load());}),340);
+    auto content=std::make_unique<EngineEditorPage>(
+        localizedUiText("PIANO ELÉTRICO - TIMBRE - BARK - VARI-PAN",activeUiLanguage.load()));
+    content->add(new ElectricPianoEditorPanel(processor,index,[](const juce::String& key){return localizedUiText(key,activeUiLanguage.load());}),420);
     content->add(new LayerPresetFilePanel(std::move(saveLayerCallback),
                                           std::move(loadLayerCallback)),25);
     content->add(new LayerRoutingEditorPanel(processor,index),156);
@@ -14091,10 +14077,12 @@ std::unique_ptr<juce::Component> createElectricPianoEditorContent(ClassicPlayerA
         for(int i=0;i<6;++i)if(auto* p=processor.parameters.getParameter(prefix+names[(size_t)i]))
             p->setValueNotifyingHost(p->convertTo0to1(common->value(i)));
     });
+    auto* learnPanel=new LayerMidiLearnPanel(processor,index);
+    learnPanel->getProperties().set("learnPanel", true);
     content->add(new SideBySideEditorPanel(
         new LayerEffectButtons(std::move(reverbCallback), std::move(compressorCallback),
                                {}, std::move(eqCallback)),
-        new LayerMidiLearnPanel(processor,index), 1032, 45), 45);
+        learnPanel, 1032, 45), 45);
     content->setSize(1060,708);
     return content;
 }
@@ -14112,8 +14100,8 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::showElectricPianoEditor()
             [dockSafe] { if (dockSafe != nullptr) dockSafe->showEqEditor(); },
             [dockSafe] { if (dockSafe != nullptr) dockSafe->saveLayerPreset(); },
             [dockSafe] { if (dockSafe != nullptr) dockSafe->loadLayerPreset(); });
-        content->setSize(1060, 708);
-        dockCallback(layerTitle.getText(), { content.release() }, 1060, true);
+        dockCallback(layerTitle.getText(),
+                     static_cast<EngineEditorPage&>(*content).releaseForDock(), 1060, false);
         return;
     }
     class Window final : public juce::DocumentWindow

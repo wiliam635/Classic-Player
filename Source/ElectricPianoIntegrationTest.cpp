@@ -128,8 +128,10 @@ int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;tr
     check(processor->electricPianoConfig(0).controls==ElectricPianoEngine::Config{}.controls,"legacy defaults");
     processor->setStateInformation(state.getData(),int(state.getSize()));
     ElectricPianoEditorPanel panel(*processor,0);panel.setSize(704,300);
+    check(panel.boundControls()==ElectricPianoEngine::Config::controlCount,"every Rhodes control has a widget");
     juce::Image image(juce::Image::ARGB,704,300,true);juce::Graphics g(image);panel.paintEntireComponent(g,true);
-    if(const auto* out=std::getenv("CLASSIC_PLAYER_PANEL_PNG")){panel.setSize(1030,340);
+    if(const auto* out=std::getenv("CLASSIC_PLAYER_PANEL_PNG")){panel.setSize(1036,420);
+        {const auto second=juce::File(juce::String(out)+".details.png");panel.showPage(1);juce::FileOutputStream f{second};f.setPosition(0);f.truncate();juce::PNGImageFormat fmt;fmt.writeImageToStream(panel.createComponentSnapshot(panel.getLocalBounds()),f);panel.showPage(0);}
         const auto shot=panel.createComponentSnapshot(panel.getLocalBounds());juce::PNGImageFormat png;
         juce::FileOutputStream stream{juce::File(out)};stream.setPosition(0);stream.truncate();png.writeImageToStream(shot,stream);panel.setSize(704,300);}
     // Engine routing, event timestamps, channel learn and output headroom.

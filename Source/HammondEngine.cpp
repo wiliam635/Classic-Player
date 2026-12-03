@@ -13,7 +13,7 @@ juce::StringArray HammondEngine::presetNames() { juce::StringArray names { "Jimm
 // Loudness trim (dB) that evens out the presets: measured with the offline sweep, a C-major chord, Leslie slow.
 static float presetTrim(int preset)
 {
-    static const std::array<float,50> db {{ 0.7f,1.5f,0.0f,1.8f,-3.8f,3.4f,-1.2f,2.1f,1.4f,-0.6f,1.9f,2.0f,3.5f,2.2f,1.9f,1.7f,3.9f,0.1f,3.4f,-0.6f,3.5f,1.8f,1.6f,-1.6f,-0.1f,2.9f,3.4f,1.7f,0.5f,1.7f,3.3f,-1.0f,3.4f,11.2f,3.8f,5.0f,1.0f,3.9f,5.5f,2.5f,10.1f,6.5f,10.6f,1.8f,2.6f,-1.1f,-0.1f,5.1f,1.8f,5.5f }};
+    static const std::array<float,50> db {{ -0.1f,1.6f,-0.7f,0.8f,-4.3f,3.6f,-2.2f,2.6f,1.4f,-1.3f,2.7f,2.3f,4.4f,2.8f,2.7f,1.8f,5.3f,-0.5f,3.6f,-1.6f,4.4f,2.2f,1.7f,-2.6f,-0.9f,3.1f,4.3f,1.8f,0.2f,0.8f,4.1f,-2.0f,5.3f,14.0f,5.4f,5.1f,0.1f,4.3f,5.3f,3.5f,10.5f,6.9f,13.4f,2.6f,2.8f,-1.5f,-1.4f,7.2f,2.6f,5.8f }};
     return preset<0||preset>=(int)db.size()?1.f:std::pow(10.f,db[(size_t)preset]/20.f);
 }
 HammondEngine::Config HammondEngine::preset(int index)
