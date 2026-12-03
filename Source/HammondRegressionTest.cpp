@@ -1779,7 +1779,7 @@ int main(int argc, char** argv)
         audio.clear();engine->process(audio,midi,c);check(c[0].bars[0]==0,"drawbar CC");
         const auto restored=HammondEngine::restore(HammondEngine::save(c[0],0));
         check(restored.cc==c[0].cc&&restored.bars==c[0].bars,"engine state");
-        check(HammondEngine::presetNames().size()==43&&HammondEngine::preset(28).leslie==2,"presets");
+        check(HammondEngine::presetNames().size()==50&&HammondEngine::preset(28).leslie==2,"presets");
         auto p=std::make_unique<ClassicPlayerAudioProcessor>();
         p->setLayerType(0,ClassicPlayerAudioProcessor::LayerType::hammond);
         p->setHammondConfig(0,c[0]);juce::MemoryBlock state;p->getStateInformation(state);
@@ -1805,7 +1805,7 @@ int main(int argc, char** argv)
         check(p->analogSynthConfig(0).browserCompatible
               &&p->analogSynthConfig(0).ampDecayMs==3900
               &&p->analogSynthConfig(0).lfoToFilter==25,"browser Analog state roundtrip");
-        std::cout<<"MIDI learn/channel, 43 presets, state roundtrip, add/remove/switch layers and browser Analog persistence passed\n";
+        std::cout<<"MIDI learn/channel, 50 presets, state roundtrip, add/remove/switch layers and browser Analog persistence passed\n";
         if(argc>1){
             auto panel=createHammondEditorContent(*q,last-1);
             for(int i=0;i<panel->getNumChildComponents();++i){

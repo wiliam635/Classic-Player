@@ -1276,15 +1276,17 @@ void ClassicPlayerAudioProcessor::processBlock(juce::AudioBuffer<float>& hostOut
     struct HammondLive
     {
         int leslie = 0, preset = 0, learning = -1;
-        float level = 0.0f;
+        float level = 0.0f, click = 0.0f, leakage = 0.0f, drive = 0.0f, organReverb = 0.0f;
         std::array<int, 9> bars {};
-        std::array<int, 11> cc {}, channel {};
+        std::array<int, HammondEngine::Config::learnCount> cc {}, channel {};
         bool operator==(const HammondLive& o) const noexcept
         { return leslie == o.leslie && preset == o.preset && learning == o.learning && level == o.level
+              && click == o.click && leakage == o.leakage && drive == o.drive && organReverb == o.organReverb
               && bars == o.bars && cc == o.cc && channel == o.channel; }
     };
     const auto liveOf = [](const HammondEngine::Config& c)
-    { return HammondLive { c.leslie, c.preset, c.learning, c.level, c.bars, c.cc, c.channel }; };
+    { return HammondLive { c.leslie, c.preset, c.learning, c.level, c.click, c.leakage, c.drive, c.organReverb,
+                           c.bars, c.cc, c.channel }; };
     std::array<HammondLive, Sf2Engine::layerCount> hammondBefore {};
     for (int i = 0; i < Sf2Engine::layerCount; ++i)
         if (layerType(i) == LayerType::hammond) hammondBefore[(size_t) i] = liveOf(hammondRouting[(size_t) i]);
@@ -1297,6 +1299,8 @@ void ClassicPlayerAudioProcessor::processBlock(juce::AudioBuffer<float>& hostOut
         auto& stored = hammondLayerConfigs[(size_t) i];
         stored.leslie = after.leslie; stored.preset = after.preset; stored.learning = after.learning;
         stored.level = after.level; stored.bars = after.bars; stored.cc = after.cc; stored.channel = after.channel;
+        stored.click = after.click; stored.leakage = after.leakage; stored.drive = after.drive;
+        stored.organReverb = after.organReverb;
     }
     electricPianoEngine.process(buffer, midi, pianoRouting, &routedMidiBuffers);
     for(int i=0;i<activeLayers;++i)if(layerType(i)==LayerType::electricPiano){

@@ -219,6 +219,8 @@ target_sources(ClassicPlayer PRIVATE
     Source/ElectricPiano/ElectricPiano.cpp Source/ElectricPiano/ElectricPiano.h
     Source/HammondEngine.cpp
     Source/HammondEngine.h
+    Source/ClassicB3/OrganEngine.cpp
+    Source/ClassicB3/OrganEngine.h
     Source/NordOrganEngine.cpp
     Source/NordOrganEngine.h
     third_party/msfa/dx7note.cc
@@ -325,7 +327,7 @@ source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES
     Source/AnalogSynthEngine.cpp Source/AnalogSynthEngine.h
     Source/ElectricPianoEngine.cpp Source/ElectricPianoEngine.h
     Source/ElectricPiano/ElectricPiano.cpp Source/ElectricPiano/ElectricPiano.h
-    Source/HammondEngine.cpp Source/HammondEngine.h
+    Source/HammondEngine.cpp Source/HammondEngine.h Source/ClassicB3/OrganEngine.cpp
     Source/ExternalInstrumentHost.cpp Source/ExternalInstrumentHost.h
     Source/LicenseVerifier.cpp Source/LicenseVerifier.h
     Source/ChordDetector.cpp Source/ChordDetector.h)
