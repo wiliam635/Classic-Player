@@ -200,66 +200,6 @@ juce::String layerOutlinePreferenceKey(int layer)
     return "layerOutline" + juce::String(layer + 1);
 }
 
-// Original drawing of a stage electric piano seen from the front, for the layer banner.
-void drawStagePianoBanner(juce::Graphics& g, juce::Rectangle<float> area)
-{
-    const juce::Graphics::ScopedSaveState state(g);
-    g.reduceClipRegion(area.toNearestInt());
-    g.setColour(juce::Colour(0xff0b0f18));
-    g.fillRect(area);
-    const float w = 200.0f, h = 92.0f;
-    const float scale = juce::jmin(area.getWidth() / w, area.getHeight() / h);
-    g.addTransform(juce::AffineTransform::scale(scale)
-                       .translated(area.getCentreX() - w * scale * 0.5f, area.getCentreY() - h * scale * 0.5f));
-    // Legs and sustain rod.
-    g.setColour(juce::Colour(0xff9aa0a8));
-    for (float x : { 24.0f, 31.0f, 169.0f, 176.0f }) g.drawLine(x, 62.0f, x + (x < 100.0f ? -4.0f : 4.0f), 92.0f, 2.2f);
-    g.drawLine(100.0f, 62.0f, 100.0f, 90.0f, 1.2f);
-    // Rounded dark lid.
-    juce::Path lid;
-    lid.addRoundedRectangle(12.0f, 6.0f, 176.0f, 34.0f, 12.0f, 12.0f, true, true, false, false);
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff2c3a52), 0.0f, 6.0f, juce::Colour(0xff111824), 0.0f, 40.0f, false));
-    g.fillPath(lid);
-    g.setColour(juce::Colours::white.withAlpha(0.22f));
-    g.drawLine(22.0f, 15.0f, 178.0f, 15.0f, 0.8f);
-    // Ribbed name rail with the control plate and the badge.
-    g.setColour(juce::Colour(0xffe4e6e9));
-    g.fillRect(12.0f, 30.0f, 176.0f, 15.0f);
-    g.setColour(juce::Colour(0xffb4b8be));
-    for (float y = 32.5f; y < 44.0f; y += 2.5f) g.fillRect(12.0f, y, 176.0f, 0.6f);
-    g.setColour(juce::Colour(0xffd5d8dd));
-    g.fillRoundedRectangle(19.0f, 32.0f, 46.0f, 11.0f, 2.0f);
-    for (float x : { 46.0f, 56.0f })
-    {
-        g.setColour(juce::Colour(0xff3a4250));
-        g.fillEllipse(x, 34.0f, 7.0f, 7.0f);
-        g.setColour(juce::Colours::white);
-        g.drawLine(x + 3.5f, 37.5f, x + 3.5f, 34.5f, 0.8f);
-    }
-    g.setColour(juce::Colour(0xff17233c));
-    g.fillRect(82.0f, 33.0f, 38.0f, 9.0f);
-    g.setColour(juce::Colours::white);
-    g.setFont(juce::Font(juce::FontOptions(juce::Font::getDefaultSerifFontName(), 6.4f, juce::Font::bold)));
-    g.drawText("Classic", 82, 33, 38, 9, juce::Justification::centred);
-    // Case, felt strip and keys.
-    g.setColour(juce::Colour(0xff121620));
-    g.fillRoundedRectangle(6.0f, 45.0f, 188.0f, 22.0f, 3.0f);
-    g.setColour(juce::Colour(0xffa3252c));
-    g.fillRect(16.0f, 45.0f, 168.0f, 1.4f);
-    g.setColour(juce::Colour(0xfff4f1e8));
-    g.fillRect(16.0f, 46.4f, 168.0f, 13.0f);
-    g.setColour(juce::Colour(0xff77736a));
-    for (int i = 1; i < 42; ++i) g.fillRect(16.0f + (float) i * 4.0f, 46.4f, 0.5f, 13.0f);
-    g.setColour(juce::Colour(0xff15171c));
-    for (int i = 0; i < 41; ++i)
-    {
-        const int step = i % 7; // no black key between B-C and E-F
-        if (step != 2 && step != 6) g.fillRect(18.8f + (float) i * 4.0f, 46.4f, 2.4f, 7.8f);
-    }
-    g.setColour(juce::Colour(0xffc9ccd2));
-    for (float x : { 7.0f, 187.0f }) g.fillRoundedRectangle(x, 59.0f, 6.0f, 6.0f, 1.5f);
-}
-
 void drawCategoryArtwork(juce::Graphics& g, juce::Rectangle<int> bounds,
                          const juce::String& category, juce::Colour accent)
 {
@@ -268,11 +208,11 @@ void drawCategoryArtwork(juce::Graphics& g, juce::Rectangle<int> bounds,
     // Panel dividers use translucent colours. Their drawing opacity must
     // not carry over to the instrument photo.
     g.setOpacity(1.0f);
-    static constexpr std::array<const char*, 14> resourceNames {
+    static constexpr std::array<const char*, 15> resourceNames {
         "pianoacustico_png", "pianoeletrico_png", "pianodx_jpeg",
         "strings_png", "pad_png", "synth_png", "brass_png", "organ_png",
         "guitar_png", "bass_png", "bells_png", "efeitos_png", "outros_png",
-        "pianonord_png"
+        "pianonord_png", "rhodesstage_jpg"
     };
     static std::array<std::unique_ptr<juce::Image>, resourceNames.size()> images;
     const auto categories = ClassicPlayerAudioProcessor::soundFontCategories();
@@ -283,6 +223,7 @@ void drawCategoryArtwork(juce::Graphics& g, juce::Rectangle<int> bounds,
     else if (imageIndex > 1) --imageIndex;
     if (category == "DX7") imageIndex = 2;
     else if (category == "Nord") imageIndex = 13;
+    else if (category == "Classic Rhodes") imageIndex = 14;
     else if (category == "Hammond") imageIndex = 7;
     else if (category == "Moog Analog" || category == "Synth") imageIndex = 5;
     if (juce::isPositiveAndBelow(imageIndex, (int) images.size()))
@@ -479,7 +420,7 @@ void drawCategoryArtwork(juce::Graphics& g, juce::Rectangle<int> bounds,
     }
     else if (key.contains("rhodes"))
     {
-        drawStagePianoBanner(g, area.reduced(2));
+        drawClassicElectricPiano(g, area.reduced(3), true);
     }
     else
     {
@@ -9027,7 +8968,8 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::mouseDown(const juce::MouseE
                 || source == &muteButton
                 || source == &offButton // owns its MIDI Learn menu
                 || source->getProperties().contains("midiParameter")
-                || source->getProperties().contains("conceptParameter"))
+                || source->getProperties().contains("conceptParameter")
+                || source->getProperties().contains("midiDedicated")) // timbre arrows and other own MIDI menus
                 return;
         juce::PopupMenu menu;
         juce::PopupMenu outlineMenu;

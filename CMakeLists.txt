@@ -175,6 +175,7 @@ juce_add_binary_data(ClassicPlayerAssets
         Resources/WebUI/willam-silva-logo.png
         Resources/CategoryArt/piano-acustico.png
         Resources/CategoryArt/piano-eletrico.png
+        Resources/CategoryArt/rhodes-stage.jpg
         Resources/CategoryArt/piano-dx.jpeg
         Resources/CategoryArt/piano-nord.png
         Resources/CategoryArt/strings.png
