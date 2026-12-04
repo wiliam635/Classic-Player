@@ -11,11 +11,16 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
+      - name: Set up Android SDK tools
+        run: |
+          TOOLS="$ANDROID_HOME/cmdline-tools/latest/bin"
+          test -x "$TOOLS/sdkmanager"
+          echo "$TOOLS" >> "$GITHUB_PATH"
+          yes | "$TOOLS/sdkmanager" --licenses >/dev/null || true
       - name: Install Projucer host dependencies
         run: |
           sudo apt-get update
