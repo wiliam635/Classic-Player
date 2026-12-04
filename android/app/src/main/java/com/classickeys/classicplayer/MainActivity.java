@@ -3261,13 +3261,13 @@ public final class MainActivity extends Activity {
     private static float desktopAttackSeconds(float control){return control<=50?control*.001f:.05f*(float)Math.pow(40,(control-50)/50);}
     private static float desktopReleaseSeconds(float control){return control==0?0:control<=50?Math.max(.005f,control*.01f):.5f*(float)Math.pow(20,(control-50)/50);}
     private void buildInstrumentLayerStrip(int l,LinearLayout body,boolean organ){
-        InstrumentCanvas strip=new InstrumentCanvas(this,1140,80){
+        InstrumentCanvas strip=new InstrumentCanvas(this,1140,100){
             void layoutControls(){String[] names=organ?new String[]{"VOLUME","ATTACK","RELEASE","CUTOFF","REVERB","COMP","GAIN MOTOR dB"}:new String[]{"VOLUME","RELEASE","CUTOFF","REVERB","COMP","GAIN MOTOR dB"};
-                for(int i=0;i<names.length;i++){final String name=names[i];knob(i*1140f/names.length,0,1140f/names.length,80,name,name.equals("GAIN MOTOR dB")?-18:0,name.equals("GAIN MOTOR dB")?18:100,0,new Value(){
+                for(int i=0;i<names.length;i++){final String name=names[i];knob(i*1140f/names.length,0,1140f/names.length,100,name,name.equals("GAIN MOTOR dB")?-18:0,name.equals("GAIN MOTOR dB")?18:100,0,new Value(){
                     public float get(){switch(name){case "VOLUME":return screen.layerVolumes[l]*100;case "ATTACK":return desktopAttackControl(screen.layerAttack[l]);case "RELEASE":return desktopReleaseControl(screen.layerRelease[l]);case "CUTOFF":return screen.layerCutoff[l];case "REVERB":return screen.layerReverb[l]*100;case "COMP":return screen.layerCompMix[l]*100;default:return screen.layerPreGainDb[l];}}
                     public void set(float v){switch(name){case "VOLUME":screen.setLearnedVolume(l,v/100);break;case "ATTACK":screen.setLayerEnvelope(l,desktopAttackSeconds(v),screen.layerRelease[l]);break;case "RELEASE":screen.setLayerEnvelope(l,screen.layerAttack[l],desktopReleaseSeconds(v));break;case "CUTOFF":screen.setLayerTone(l,v,screen.layerReverb[l],screen.layerCompMix[l],screen.layerChorus[l]);break;case "REVERB":screen.setLayerTone(l,screen.layerCutoff[l],v/100,screen.layerCompMix[l],screen.layerChorus[l]);break;case "COMP":screen.setLayerTone(l,screen.layerCutoff[l],screen.layerReverb[l],v/100,screen.layerChorus[l]);break;default:screen.setLayerPreGain(l,v);}}
                 });}}
-            void face(android.graphics.Canvas c){box(c,0,0,1140,80,0xff14191c,10);}
+            void face(android.graphics.Canvas c){box(c,0,0,1140,100,0xff14191c,10);}
         };strip.amberKnobs=true;instrumentStrips[l]=strip;body.addView(strip,new LinearLayout.LayoutParams(-1,-2));
     }
 

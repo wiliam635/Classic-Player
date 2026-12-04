@@ -35,7 +35,8 @@ abstract class InstrumentCanvas extends View {
             if(k.drawbar){box(canvas,cx-13,r.top,26,r.height()-20,0xff141414,0);p.setColor(0xffeeeae0);canvas.drawRect(cx-14,r.top,cx-11,r.bottom-20,p);canvas.drawRect(cx+11,r.top,cx+14,r.bottom-20,p);
                 for(int i=1;i<=8;i++)text(canvas,""+i,cx,r.top+11+(8-i)*17,11,0xfff6f3ec);
                 float y=r.top+34+t*153;box(canvas,cx-20,y,40,56,k.colour,4);box(canvas,cx-16,y+38,32,13,0x44757568,2);text(canvas,k.name,cx,r.bottom,10,0xffd1ccc0);continue;}
-            boolean silver=this instanceof Rhodes;int ink=silver?0xff161919:0xffdad7ca;float radius=Math.min(r.width()*(silver?.30f:.43f),r.height()*(silver?.31f:.40f)),cy=r.top+r.height()*.5f;
+            boolean silver=this instanceof Rhodes;int ink=silver?0xff161919:0xffdad7ca;// name uses the top 14 units and value the bottom 13: the dial only gets what is left between them
+            float radius=Math.min(r.width()*(silver?.30f:.43f),(r.height()-27)*.5f-6),cy=r.top+14+(r.height()-27)*.5f;
             text(canvas,k.name,cx,r.top+10,10,ink);
             for(int tick=0;tick<11;tick++){double angle=Math.toRadians(135+tick*27);p.setColor(silver?0xff666c68:0xff777970);p.setStrokeWidth(1);canvas.drawLine(cx+(float)Math.cos(angle)*(radius+6),cy+(float)Math.sin(angle)*(radius+6),cx+(float)Math.cos(angle)*(radius+9),cy+(float)Math.sin(angle)*(radius+9),p);}
             p.setColor(silver?0xff777c7d:0xff0c0e0f);canvas.drawCircle(cx,cy,radius+3,p);
@@ -97,7 +98,7 @@ abstract class InstrumentCanvas extends View {
             if(page==0){
                 knob(32,74,200,50,"ROTARY",0,2,1,v[9]);controls.get(controls.size()-1).lever=true;knob(56,154,154,120,"VIBRATO / CHORUS",0,6,1,v[10]);controls.get(controls.size()-1).choices=new String[]{"OFF","V1","V2","V3","C1","C2","C3"};
                 String[] names={"16","5 1/3","8","4","2 2/3","2","1 3/5","1 1/3","1"};for(int i=0;i<9;i++){Control k=new Control(254+i*50,46,44,266,names[i]);k.min=0;k.max=8;k.step=1;k.value=v[i];k.drawbar=true;k.colour=i<2?0xff7f4333:(i==4||i==6||i==7)?0xff383936:0xffddd7c0;controls.add(k);}
-                tablet(722,78,"ON/PERC/OFF",v[11]);tablet(779,78,"SOFT/PERC VOL/NORM",v[12]);tablet(836,78,"SLOW/PERC DECAY/FAST",v[13]);tablet(893,78,"THIRD/HARM SEL/SECOND",v[14]);knob(720,216,56,62,"LEAK",0,1,0,v[15]);knob(807,216,56,62,"CLICK",0,1,0,v[16]);knob(894,216,56,62,"DRIVE",0,1,0,v[17]);knob(974,78,136,142,"VOLUME",0,1,0,v[18]);
+                tablet(722,78,"ON/PERC/OFF",v[11]);tablet(779,78,"SOFT/PERC VOL/NORM",v[12]);tablet(836,78,"SLOW/PERC DECAY/FAST",v[13]);tablet(893,78,"THIRD/HARM SEL/SECOND",v[14]);knob(720,206,56,84,"LEAK",0,1,0,v[15]);knob(807,206,56,84,"CLICK",0,1,0,v[16]);knob(894,206,56,84,"DRIVE",0,1,0,v[17]);knob(974,78,136,142,"VOLUME",0,1,0,v[18]);
             }else if(page==1){
                 toggle(70,60,110,80,"POWER",v[20]);knob(45,182,160,60,"MICS",0,2,1,v[21]);button(32,266,210,44,"OFF    SLOW    FAST",()->v[9].set((v[9].get()+1)%3));
                 knob(560,58,120,96,"DRUM GAIN",0,1,0,v[24]);knob(730,58,120,96,"REFLECTIONS",0,1,0,v[26]);knob(900,58,120,96,"DISTANCE",0,1,0,v[25]);
