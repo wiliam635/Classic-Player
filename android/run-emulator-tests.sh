@@ -10,4 +10,10 @@ adb logcat -d > android-test-artifacts/logcat.txt || true
 adb pull /sdcard/Android/data/com.classickeys.classicplayer/files/audio-regression android-test-artifacts/ || true
 bash android/check-rotation.sh > android-test-artifacts/rotation.txt 2>&1 || result=$?
 cat android-test-artifacts/rotation.txt
+# Publica o nome das falhas como anotação (legível sem baixar o log).
+if [ "$result" -ne 0 ]; then
+  grep -h -A3 "<failure" android/app/build/outputs/androidTest-results/connected/*.xml android/app/build/outputs/androidTest-results/connected/*/*.xml 2>/dev/null | head -12 | sed 's/^/::error::/'
+  grep -h -B1 "<failure" android/app/build/outputs/androidTest-results/connected/*.xml android/app/build/outputs/androidTest-results/connected/*/*.xml 2>/dev/null | grep "<testcase" | head -8 | sed 's/^/::error::/'
+  grep -iv "PASS\|OK" android-test-artifacts/rotation.txt 2>/dev/null | tail -3 | sed 's/^/::error::rotacao: /'
+fi
 exit "$result"
