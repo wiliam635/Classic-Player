@@ -42,6 +42,8 @@ constexpr size_t kVoicePoolCapacity = kMaximumPolyphony;
 constexpr int kLowPolyphonyEngineLimit = 32;
 static_assert(nord_android::maxVoices >= kMaximumPolyphony,
               "NPNO voice storage must cover the shared polyphony ceiling");
+// On stage the decaying Rhodes sounded clearly below the sustained B3 at equal settings: +4 dB.
+constexpr float kRhodesLoudnessTrim = 1.584893f;
 constexpr float kHammondOutputCalibration = 1.0f / 1.995262315f; // final master trim applied later
 // Desktop sweep trim for all 86 factory registrations.
 static float hammondPresetTrim(int preset){
@@ -1869,7 +1871,7 @@ static bool renderClassicPlayerPcmImpl(int16_t* output,int frames,bool realtime)
             if(desktopVoice||effectPeak>1.e-6f){desktopTail[li]=true;desktopQuiet[li]=0;}
             else if(desktopTail[li]){desktopQuiet[li]+=frames;if(desktopQuiet[li]>=kSampleRate*2)desktopTail[li]=false;}
             for(int frame=0;frame<frames;++frame){float master=smoothedMasterGain+(masterGain*blockFade-smoothedMasterGain)*(float)frame/std::max(1,frames);
-                for(int ch=0;ch<2;++ch){float x=scratch[(size_t)frame*2+ch]*master;mix[(size_t)frame*2+ch]+=x;renderedPeaks[li]=std::max(renderedPeaks[li],std::abs(x));}}
+                for(int ch=0;ch<2;++ch){float x=scratch[(size_t)frame*2+ch]*master*(engineTypes[li]==EngineType::electricPiano?kRhodesLoudnessTrim:1.f);mix[(size_t)frame*2+ch]+=x;renderedPeaks[li]=std::max(renderedPeaks[li],std::abs(x));}}
             smoothedLayerGains[li]=layerGains[li];smoothedLayerPan[li]=layerPan[li];continue;
         }
         const float targetLayer = layerGains[(size_t) layer];

@@ -188,8 +188,8 @@ public final class MainActivity extends Activity {
                 if(first>=120){screen.setMidiStatus("MIDI: CC 120–127 são comandos reservados; mova outro controle");return;}
                 saveKnobCc(pendingKnobLearn,first,channel);
                 final String assigned=pendingKnobLearn;pendingKnobLearn=null;
-                screen.setMidiStatus("MIDI: "+assigned+" ← CC "+first+" · CH "+(channel+1));
-                mainHandler.post(()->android.widget.Toast.makeText(this,"ATRIBUÍDO: CC "+first+" → "+assigned,android.widget.Toast.LENGTH_LONG).show());
+                screen.setMidiStatus("MIDI: "+ccKeyName(assigned)+" ← CC "+first+" · CH "+(channel+1));
+                mainHandler.post(()->android.widget.Toast.makeText(this,"ATRIBUÍDO: CC "+first+" → "+ccKeyName(assigned),android.widget.Toast.LENGTH_LONG).show());
                 return;
             }
             if(pendingPadCcLearn>=0&&first!=64&&padChannelOk(channel)){
@@ -940,6 +940,7 @@ public final class MainActivity extends Activity {
         for(String entry:entries){
             String[] parts=entry.split("\u0001");int mappedChannel=Integer.parseInt(parts[1]);
             if(mappedChannel>=0&&mappedChannel!=channel)continue;
+            if(parts[0].startsWith("CANVAS|")){used=true;final String key=parts[0];mainHandler.post(()->applyCanvasCc(key,value));continue;}
             final EditorUi.Knob knob=EditorUi.knobRegistry.get(parts[0]);
             if(knob==null)continue;
             used=true;final float normalized=value/127f;
@@ -949,16 +950,33 @@ public final class MainActivity extends Activity {
     }
     private String knobCcName(int cc,int channel){
         java.util.ArrayList<String> entries=knobCcMap.get(cc);if(entries==null)return "";
-        for(String entry:entries){String[] parts=entry.split("\u0001");int mapped=Integer.parseInt(parts[1]);if(mapped<0||mapped==channel)return parts[0];}
+        for(String entry:entries){String[] parts=entry.split("\u0001");int mapped=Integer.parseInt(parts[1]);if(mapped<0||mapped==channel)return ccKeyName(parts[0]);}
         return "";
     }
-    private void showKnobCcMenu(final EditorUi.Knob knob){
-        String current=getSharedPreferences("knob_cc",MODE_PRIVATE).getString(knob.key,null);
+    private InstrumentCanvas.Learn canvasLearn(int layer,String kind){return (page,x,y,name)->showCcMenu("CANVAS|"+layer+"|"+kind+"|"+page+"|"+x+"|"+y+"|"+name);}
+    /** Readable name of a stored assignment key. */
+    private static String ccKeyName(String key){
+        if(!key.startsWith("CANVAS|"))return key;String[] p=key.split("\\|",7);
+        return "CAMADA "+(Integer.parseInt(p[1])+1)+" · "+("EP".equals(p[2])?"RHODES ":"B3".equals(p[2])?"B3 ":"")+p[6];
+    }
+    private void applyCanvasCc(String key,int value){
+        String[] p=key.split("\\|",7);int layer=Integer.parseInt(p[1]);String kind=p[2],engine=screen.engineName(layer);
+        boolean organ="HAMMOND".equals(engine),rhodes="RHODES".equals(engine);
+        if("B3".equals(kind)?!organ:"EP".equals(kind)?!rhodes:!(organ||rhodes))return;
+        boolean strip="STRIP".equals(kind);
+        InstrumentCanvas view=strip?instrumentStrips[layer]:instrumentViews[layer];
+        boolean live=view!=null&&view.isAttachedToWindow()&&(strip||("B3".equals(kind)?view instanceof InstrumentCanvas.Hammond:view instanceof InstrumentCanvas.Rhodes));
+        if(!live)view=strip?newStripCanvas(layer,organ):organ?newHammondCanvas(layer,null,0,null):newRhodesCanvas(layer,electricPianoControls(layer));
+        view.midi(Integer.parseInt(p[3]),Integer.parseInt(p[4]),Integer.parseInt(p[5]),value);
+    }
+    private void showKnobCcMenu(final EditorUi.Knob knob){showCcMenu(knob.key);}
+    private void showCcMenu(final String key){
+        String current=getSharedPreferences("knob_cc",MODE_PRIVATE).getString(key,null);
         String[] items=current!=null?new String[]{"Atribuir MIDI (mova o controle físico)","Excluir mapeamento"}:new String[]{"Atribuir MIDI (mova o controle físico)"};
-        new EditorUi.Alert(this).setTitle(knob.key+(current!=null?" · CC "+current.split(",")[0]:" · sem MIDI"))
+        new EditorUi.Alert(this).setTitle(ccKeyName(key)+(current!=null?" · CC "+current.split(",")[0]:" · sem MIDI"))
             .setItems(items,(d,which)->{
-                if(which==0){pendingKnobLearn=knob.key;screen.setMidiStatus("MIDI: mova o controle para "+knob.key);android.widget.Toast.makeText(this,"MOVA O CONTROLE MIDI…",android.widget.Toast.LENGTH_SHORT).show();}
-                else{clearKnobCc(knob.key);android.widget.Toast.makeText(this,"MAPEAMENTO EXCLUÍDO",android.widget.Toast.LENGTH_SHORT).show();}
+                if(which==0){pendingKnobLearn=key;screen.setMidiStatus("MIDI: mova o controle para "+ccKeyName(key));android.widget.Toast.makeText(this,"MOVA O CONTROLE MIDI…",android.widget.Toast.LENGTH_SHORT).show();}
+                else{clearKnobCc(key);android.widget.Toast.makeText(this,"MAPEAMENTO EXCLUÍDO",android.widget.Toast.LENGTH_SHORT).show();}
             }).setNegativeButton("CANCELAR",null).show();
     }
 
@@ -2006,11 +2024,14 @@ public final class MainActivity extends Activity {
                 which->electricPianoPreset(layer,which),"TROCAR MOTOR",()->panicAndChooseLayerSource(layer));
     }
     private void buildElectricPianoControls(int layer,LinearLayout body){
-        InstrumentCanvas.Value[] bindings=new InstrumentCanvas.Value[EP_COUNT];
         final float[] values=electricPianoControls(layer);visibleEpValues[layer]=values;
+        InstrumentCanvas view=newRhodesCanvas(layer,values);instrumentViews[layer]=view;body.addView(view,new LinearLayout.LayoutParams(-1,-2));
+    }
+    private InstrumentCanvas newRhodesCanvas(int layer,float[] values){
+        InstrumentCanvas.Value[] bindings=new InstrumentCanvas.Value[EP_COUNT];
         for(int k=0;k<EP_COUNT;k++){final int id=k;bindings[k]=new InstrumentCanvas.Value(){public float get(){return values[id];}public void set(float v){values[id]=v;saveRhodesControl(layer,id,v);}};}
         InstrumentCanvas.Rhodes view=new InstrumentCanvas.Rhodes(this,bindings,EP_PANEL_MIN,EP_PANEL_MAX,EP_PANEL_STEP,EP_NAMES,getSharedPreferences("layers",MODE_PRIVATE).getInt("ep_preset_"+layer,0),which->{electricPianoPreset(layer,which);float[] next=electricPianoControls(layer);System.arraycopy(next,0,values,0,EP_COUNT);});
-        instrumentViews[layer]=view;body.addView(view,new LinearLayout.LayoutParams(-1,-2));
+        view.learn=canvasLearn(layer,"EP");return view;
     }
     private void addRhodesControl(int layer,LinearLayout row,int k,float[] values){
         String[] legacy={"VOLUME","RELEASE","TIMBRE","BARK","RATE","DEPTH"};
@@ -3252,12 +3273,15 @@ public final class MainActivity extends Activity {
     private float[] b3Advanced(int layer){float[] v=B3_EXTRA_DEFAULT.clone();SharedPreferences p=getSharedPreferences("layers",MODE_PRIVATE);for(int i=0;i<v.length;i++)v[i]=p.getFloat("b3_extra_"+layer+"_"+i,i==4?1-screen.hammondBalance[layer]:v[i]);return v;}
     private void buildHammondControls(int layer,LinearLayout body){buildHammondControls(layer,body,null,0,null);}
     private void buildHammondControls(int layer,LinearLayout body,String[] presetItems,int presetSelected,PresetSelection presetSelection){
+        InstrumentCanvas view=newHammondCanvas(layer,presetItems,presetSelected,presetSelection);instrumentViews[layer]=view;body.addView(view,new LinearLayout.LayoutParams(-1,-2));
+    }
+    private InstrumentCanvas newHammondCanvas(int layer,String[] presetItems,int presetSelected,PresetSelection presetSelection){
         InstrumentCanvas.Value[] bindings=new InstrumentCanvas.Value[38];
         for(int k=0;k<38;k++){final int id=k;bindings[k]=new InstrumentCanvas.Value(){
             public float get(){if(id>=20)return b3Advanced(layer)[id-20];if(id<9)return Math.max(0,screen.hammondBars[layer][id]);switch(id){case 9:return screen.hammondLeslie[layer];case 10:return screen.hammondVibrato[layer];case 11:return screen.hammondPercussion[layer]>0?1:0;case 12:return screen.hammondPercSoft[layer]?1:0;case 13:return screen.hammondPercSlow[layer]?1:0;case 14:return screen.hammondPercHarmonic[layer]==2?1:0;case 15:return screen.hammondExtras[layer][1];case 16:return screen.hammondExtras[layer][0];case 17:return screen.hammondExtras[layer][2];case 18:return screen.hammondExtras[layer][3];default:return screen.hammondBalance[layer];}}
             public void set(float v){if(id>=20){getSharedPreferences("layers",MODE_PRIVATE).edit().putFloat("b3_extra_"+layer+"_"+(id-20),v).apply();audioEngine.setHammondAdvanced(layer,b3Advanced(layer));return;}if(id<9){screen.setHammondBar(layer,id,Math.round(v));return;}switch(id){case 9:screen.setHammondOption(layer,true,Math.round(v));break;case 10:screen.setHammondVibrato(layer,v>0,Math.max(0,Math.round(v)-1));break;case 11:screen.setHammondPercussionOn(layer,v>.5f,screen.hammondPercHarmonic[layer]);break;case 12:screen.setHammondPercussionVoicing(layer,v>.5f,screen.hammondPercSlow[layer]);break;case 13:screen.setHammondPercussionVoicing(layer,screen.hammondPercSoft[layer],v>.5f);break;case 14:screen.setHammondPercussionOn(layer,screen.hammondPercussion[layer]>0,v>.5f?2:1);break;case 15:screen.setHammondExtra(layer,1,v);break;case 16:screen.setHammondExtra(layer,0,v);break;case 17:screen.setHammondExtra(layer,2,v);break;case 18:screen.setHammondExtra(layer,3,v);break;default:screen.setHammondBalance(layer,v);}}
         };}
-        InstrumentCanvas.Hammond view=new InstrumentCanvas.Hammond(this,bindings,presetItems!=null&&presetSelected>=0&&presetSelected<presetItems.length?presetItems[presetSelected]:"Personalizado",()->{if(presetItems!=null)new AlertDialog.Builder(this).setTitle("PRESET").setSingleChoiceItems(presetItems,presetSelected,(dialog,which)->{dialog.dismiss();presetSelection.apply(which);}).show();});instrumentViews[layer]=view;body.addView(view,new LinearLayout.LayoutParams(-1,-2));
+        InstrumentCanvas.Hammond view=new InstrumentCanvas.Hammond(this,bindings,presetItems!=null&&presetSelected>=0&&presetSelected<presetItems.length?presetItems[presetSelected]:"Personalizado",()->{if(presetItems!=null)new AlertDialog.Builder(this).setTitle("PRESET").setSingleChoiceItems(presetItems,presetSelected,(dialog,which)->{dialog.dismiss();presetSelection.apply(which);}).show();});view.learn=canvasLearn(layer,"B3");return view;
     }
 
     private static float desktopAttackControl(float seconds){return seconds<=.05f?seconds*1000:50+50*(float)(Math.log(seconds/.05)/Math.log(40));}
@@ -3265,6 +3289,9 @@ public final class MainActivity extends Activity {
     private static float desktopAttackSeconds(float control){return control<=50?control*.001f:.05f*(float)Math.pow(40,(control-50)/50);}
     private static float desktopReleaseSeconds(float control){return control==0?0:control<=50?Math.max(.005f,control*.01f):.5f*(float)Math.pow(20,(control-50)/50);}
     private void buildInstrumentLayerStrip(int l,LinearLayout body,boolean organ){
+        InstrumentCanvas strip=newStripCanvas(l,organ);instrumentStrips[l]=strip;body.addView(strip,new LinearLayout.LayoutParams(-1,-2));
+    }
+    private InstrumentCanvas newStripCanvas(int l,boolean organ){
         InstrumentCanvas strip=new InstrumentCanvas(this,1140,100){
             void layoutControls(){String[] names=organ?new String[]{"VOLUME","ATTACK","RELEASE","CUTOFF","REVERB","COMP","GAIN MOTOR dB"}:new String[]{"VOLUME","RELEASE","CUTOFF","REVERB","COMP","GAIN MOTOR dB"};
                 for(int i=0;i<names.length;i++){final String name=names[i];knob(i*1140f/names.length,0,1140f/names.length,100,name,name.equals("GAIN MOTOR dB")?-18:0,name.equals("GAIN MOTOR dB")?18:100,0,new Value(){
@@ -3272,7 +3299,7 @@ public final class MainActivity extends Activity {
                     public void set(float v){switch(name){case "VOLUME":screen.setLearnedVolume(l,v/100);break;case "ATTACK":screen.setLayerEnvelope(l,desktopAttackSeconds(v),screen.layerRelease[l]);break;case "RELEASE":screen.setLayerEnvelope(l,screen.layerAttack[l],desktopReleaseSeconds(v));break;case "CUTOFF":screen.setLayerTone(l,v,screen.layerReverb[l],screen.layerCompMix[l],screen.layerChorus[l]);break;case "REVERB":screen.setLayerTone(l,screen.layerCutoff[l],v/100,screen.layerCompMix[l],screen.layerChorus[l]);break;case "COMP":screen.setLayerTone(l,screen.layerCutoff[l],screen.layerReverb[l],v/100,screen.layerChorus[l]);break;default:screen.setLayerPreGain(l,v);}}
                 });}}
             void face(android.graphics.Canvas c){box(c,0,0,1140,100,0xff14191c,10);}
-        };strip.amberKnobs=true;instrumentStrips[l]=strip;body.addView(strip,new LinearLayout.LayoutParams(-1,-2));
+        };strip.amberKnobs=true;strip.learn=canvasLearn(l,"STRIP");return strip;
     }
 
     private void buildAnalogOscillatorControls(int layer,LinearLayout body){

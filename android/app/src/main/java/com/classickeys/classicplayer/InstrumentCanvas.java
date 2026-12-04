@@ -15,6 +15,22 @@ abstract class InstrumentCanvas extends View {
     }
     final Paint p=new Paint(3);final ArrayList<Control> controls=new ArrayList<>();
     final float designW,designH;float scale=1,offset;Control dragging;float downY,start;int page;boolean amberKnobs;
+    /** Long press on any control asks for its MIDI assignment: (page, x, y, name) identify it. */
+    interface Learn { void assign(int page,int x,int y,String name); }
+    Learn learn;private float pressX,pressY;
+    private final Runnable longPress=()->{Control k=dragging;if(k==null||learn==null)return;dragging=null;EditorUi.disallowIntercept(this,false);
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);learn.assign(page,(int)k.rect.left,(int)k.rect.top,k.name);};
+    /** Applies a CC (0..127) to the control at that place, also when its page is not showing or the view is off screen. */
+    boolean midi(int targetPage,int x,int y,int cc){
+        int shown=page;page=targetPage;controls.clear();layoutControls();Control found=null;
+        for(Control k:controls)if((int)k.rect.left==x&&(int)k.rect.top==y)found=k;
+        page=shown;rebuild();if(found==null)return false;
+        if(found.click!=null){if(cc>=64)found.click.run();}
+        else if(found.toggle)found.value.set(cc>=64?1:0);
+        else if(found.lever)found.value.set(Math.round(cc/127f*2));
+        else{float v=found.min+(found.max-found.min)*cc/127f;if(found.step>0)v=Math.round(v/found.step)*found.step;if(v!=found.value.get())found.value.set(v);}
+        invalidate();return true;
+    }
     InstrumentCanvas(Context c,float w,float h){super(c);designW=w;designH=h;setFocusable(true);}
     abstract void layoutControls();abstract void face(Canvas c);
     void box(Canvas c,float x,float y,float w,float h,int color,float radius){p.setColor(color);p.setStyle(Paint.Style.FILL);c.drawRoundRect(x,y,x+w,y+h,radius,radius,p);}
@@ -49,13 +65,15 @@ abstract class InstrumentCanvas extends View {
     @Override public boolean onTouchEvent(MotionEvent e){float x=(e.getX()-offset)/scale,y=e.getY()/scale;
         switch(e.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
-                for(int i=controls.size()-1;i>=0;i--){Control k=controls.get(i);if(k.rect.contains(x,y)){dragging=k;downY=y;start=k.value==null?0:k.value.get();EditorUi.disallowIntercept(this,true);return true;}}return false;
+                for(int i=controls.size()-1;i>=0;i--){Control k=controls.get(i);if(k.rect.contains(x,y)){dragging=k;downY=y;pressX=e.getX();pressY=e.getY();start=k.value==null?0:k.value.get();EditorUi.disallowIntercept(this,true);removeCallbacks(longPress);if(learn!=null)postDelayed(longPress,ViewConfiguration.getLongPressTimeout());return true;}}return false;
             case MotionEvent.ACTION_MOVE:
+                {float slop=ViewConfiguration.get(getContext()).getScaledTouchSlop();if(Math.abs(e.getX()-pressX)<=slop&&Math.abs(e.getY()-pressY)<=slop)return true;removeCallbacks(longPress);pressX=pressY=-10000;}
                 if(dragging!=null&&dragging.value!=null&&!dragging.toggle&&!dragging.lever){Control k=dragging;float v=k.drawbar?k.min+(y-k.rect.top-34)/153*(k.max-k.min):start+(downY-y)*(k.max-k.min)/160;
                     v=Math.max(k.min,Math.min(k.max,v));if(k.step>0)v=Math.round(v/k.step)*k.step;if(v!=k.value.get()){k.value.set(v);invalidate();}}return true;
             case MotionEvent.ACTION_UP:
+                removeCallbacks(longPress);
                 if(dragging!=null){Control k=dragging;dragging=null;if(k.rect.contains(x,y)){if(k.lever)k.value.set(Math.max(0,Math.min(2,Math.round((x-k.rect.left)/k.rect.width()*2))));else if(k.click!=null)k.click.run();else if(k.toggle)k.value.set(k.value.get()>.5f?0:1);performClick();}EditorUi.disallowIntercept(this,false);invalidate();}return true;
-            case MotionEvent.ACTION_CANCEL:dragging=null;EditorUi.disallowIntercept(this,false);return true;
+            case MotionEvent.ACTION_CANCEL:removeCallbacks(longPress);dragging=null;EditorUi.disallowIntercept(this,false);return true;
         }return true;
     }
     @Override public boolean performClick(){super.performClick();return true;}
