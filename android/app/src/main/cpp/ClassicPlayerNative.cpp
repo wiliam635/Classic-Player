@@ -28,6 +28,9 @@
 #include "ep/Presets.h"
 #include "ep/OutputStage.h"
 #include "PeakCeiling.h"
+#include "b3/AndroidB3.h"
+#include "b3/DesktopLayer.h"
+#include "ep/LinearRamp.h"
 
 namespace
 {
@@ -39,13 +42,11 @@ constexpr size_t kVoicePoolCapacity = kMaximumPolyphony;
 constexpr int kLowPolyphonyEngineLimit = 32;
 static_assert(nord_android::maxVoices >= kMaximumPolyphony,
               "NPNO voice storage must cover the shared polyphony ceiling");
-constexpr int kHammondDelayFrames = 1204;
-constexpr int kHammondVibratoFrames = 1024; // > 10 ms up to 96 kHz
-constexpr float kHammondOutputCalibration = 3.25f;
-// Desktop sweep trim for the 33 registrations shared by the legacy Android engine.
+constexpr float kHammondOutputCalibration = 1.0f / 1.995262315f; // final master trim applied later
+// Desktop sweep trim for all 86 factory registrations.
 static float hammondPresetTrim(int preset){
-    static constexpr float db[]={0,0,0,0,-3.1f,3.3f,0,2.2f,0,0,2.3f,1.9f,3.6f,2.2f,2.3f,1.6f,4.1f,0,3.3f,0,3.7f,2,0,-1.7f,0,2.9f,3.5f,1.6f,0,0,3.4f,0,3.6f};
-    return preset>=0&&preset<33?std::pow(10.f,db[preset]/20.f):1.f;
+    static constexpr float db[]={-0.1f,1.6f,-0.7f,0.8f,-4.3f,3.6f,-2.2f,2.6f,1.4f,-1.3f,2.7f,2.3f,4.4f,2.8f,2.7f,1.8f,5.3f,-0.5f,3.6f,-1.6f,4.4f,2.2f,1.7f,-2.6f,-0.9f,3.1f,4.3f,1.8f,0.2f,0.8f,4.1f,-2.0f,5.3f,14.0f,5.4f,5.1f,0.1f,4.3f,5.3f,3.5f,10.5f,6.9f,13.4f,2.6f,2.8f,-1.5f,-1.4f,7.2f,2.6f,5.8f,2.0f,5.2f,4.8f,2.9f,2.2f,2.9f,1.5f,7.8f,2.4f,5.6f,-0.9f,2.2f,-1.0f,3.6f,8.4f,3.3f,5.3f,1.1f,5.3f,2.8f,5.1f,7.2f,5.6f,1.3f,2.9f,2.3f,4.1f,0.0f,5.6f,5.9f,1.3f,4.9f,3.0f,3.2f,3.2f,6.0f};
+    return preset>=0&&preset<86?std::pow(10.f,db[preset]/20.f):1.f;
 }
 
 std::array<tsf*, kLayerCount> fonts {};
@@ -57,10 +58,11 @@ struct ElectricPianoLayer {
     cr::Params panel; cr::PanelEffects effects; cr::Noise noise; float pedalEnvelope=0;
     std::array<bool,16> pedal{};
     std::array<float,256> left{},right{};
-    ep::Controls controls=ep::factoryPresets[0], smooth=ep::factoryPresets[0];
+    ep::Controls controls=ep::factoryPresets[0];
+    std::array<LinearRamp,6> smooth;std::array<LinearRamp,16> channelGain;
     std::array<float,16> volume{},expression{};
     float tone=0;double phase=0;
-    ElectricPianoLayer(){volume.fill(1);expression.fill(1);}
+    ElectricPianoLayer(){volume.fill(1);expression.fill(1);smooth[4].reset(3);for(auto& g:channelGain)g.reset(1);}
 };
 std::array<std::unique_ptr<ElectricPianoLayer>,kLayerCount> epLayers{};
 PeakCeiling peakCeiling;
@@ -369,35 +371,22 @@ constexpr std::array<const char*,32> analogNames {
     "Dub Bass", "Pulse Bass", "Crystal Pad", "Dream Pad", "Space Mod", "Atmospheric Pad", "Warm Pad", "Vintage Minimoog Pad",
     "Shimmer Pad", "Velvet Cloud", "Alien Landscape", "Digital Rain", "Submarine Sonar", "Thunder Storm", "Glass Harmonica", "Cosmic Drone"
 };
-struct HammondVoice {
-    bool active=false,down=false,releasing=false;
-    int note=-1,channel=0,age=0,releaseAge=0;
-    float envelope=0.0f,releaseStart=0.0f,percussion=0.0f,click=0.0f;
-    bool percussionSlow=false;
-    double percussionPhase=0.0,percussionStep=0.0;
-    std::array<double,13> phase{},step{};
-};
 struct HammondLayer {
+    std::array<float,18> extra{1,0,.5f,.5f,.5f,.3f,0,.5f,.5f,.3f,.5f,.5f,.5f,.5f,.5f,.5f,.5f,0};
     int preset=0, leslie=1, manualLeslie=1, percussion=0; // percussion = harmonic multiplier: 0 off, 2 = 2nd, 3 = 3rd (as on the desktop)
     int vibrato=0; // scanner: 0 off, 1..3 = V1..V3, 4..6 = C1..C3
     bool percussionSoft=false,percussionSlow=false;
     float leslieBalance=.5f; // 0 = drum only, .5 = even, 1 = horn only
-    float vibratoDepthSmoothed=0.0f,vibratoWetSmoothed=0.0f,balanceSmoothed=.5f;
-    std::array<float,kHammondVibratoFrames> vibratoDelay{};
-    int vibratoPosition=0;
-    double vibratoPhase=0.0;
     bool modulationWheelOverride=false;
     std::array<float,9> bars{};
-    std::array<float,9> smoothedBars{};
     float click=0.1f, leakage=0.12f, drive=0.12f, level=0.8f;
-    std::array<HammondVoice,kVoicePoolCapacity> voices{};
-    std::array<double,2> rotorPhase{};
-    float crossover=0.0f,rotaryDepth=0.0f;
-    std::array<std::array<float,kHammondDelayFrames>,2> rotaryDelay{};
-    int rotaryDelayPosition=0;
-    uint32_t noise=0x1341257u;
+
 };
 std::array<HammondLayer,kLayerCount> hammondLayers{};
+std::array<std::unique_ptr<AndroidB3>,kLayerCount> b3Layers{};
+std::array<std::unique_ptr<DesktopLayer>,kLayerCount> desktopLayers{};
+std::array<uint64_t,kLayerCount> desktopQuiet{};
+std::array<bool,kLayerCount> desktopTail{};
 
 std::array<int,kLayerCount> calculateLayerVoiceBudgets(
         int overrideLayer = -1, EngineType overrideType = EngineType::empty)
@@ -485,67 +474,13 @@ void distributeLayerVoiceBudgets()
         for(int i=budget;i<kMaximumPolyphony;++i){
             auto& dx=dxLayers[li].voices[(size_t)i];dx.active=false;dx.note=-1;dx.read=N;
             analogLayers[li].voices[(size_t)i]={};
-            hammondLayers[li].voices[(size_t)i]={};
             nordLayers[li].voices[(size_t)i]={};
             nsmpLayers[li].voices[(size_t)i]={};
         }
     }
 }
-constexpr std::array<const char*,33> hammondNames { "Jimmy Gospel", "Jazz Ballad", "Rock Organ", "Percussive B3", "Full Drawbar", "Jazz Green Onions", "The House Is Rockin", "The Way It Is", "Whiter Shade", "Gospel Fullness", "Blues 888000000", "Cinema Swell", "Cathedral Soft", "The Ballad", "Soul 888", "Jazz Rotary", "Deep Warmth", "Bright Gospel", "Soft Strings", "Power Chords", "Blues Lead", "The Boxer", "Nights In White", "Church Full", "Gritty Rock", "Funky Clav Organ", "Late Night Jazz", "Slow Leslie", "Fast Leslie", "Percussive Jazz", "Vintage Combo", "Big Theatre", "Minimalist" };
-constexpr std::array<std::array<float,9>,33> hammondBars {{
-    {8.0f/8.0f,8.0f/8.0f,7.0f/8.0f,6.0f/8.0f,8.0f/8.0f,5.0f/8.0f,4.0f/8.0f,3.0f/8.0f,2.0f/8.0f},
-    {8.0f/8.0f,6.0f/8.0f,8.0f/8.0f,7.0f/8.0f,5.0f/8.0f,4.0f/8.0f,3.0f/8.0f,2.0f/8.0f,1.0f/8.0f},
-    {8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,6.0f/8.0f,5.0f/8.0f,4.0f/8.0f,3.0f/8.0f,2.0f/8.0f},
-    {8.0f/8.0f,7.0f/8.0f,6.0f/8.0f,8.0f/8.0f,7.0f/8.0f,3.0f/8.0f,2.0f/8.0f,1.0f/8.0f,0.0f/8.0f},
-    {8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,8.0f/8.0f},
-    {8.0f/8.0f,8.0f/8.0f,5.0f/8.0f,6.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f},
-    {8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,4.0f/8.0f,0.0f/8.0f,0.0f/8.0f},
-    {8.0f/8.0f,6.0f/8.0f,8.0f/8.0f,6.0f/8.0f,5.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f},
-    {8.0f/8.0f,6.0f/8.0f,8.0f/8.0f,7.0f/8.0f,6.0f/8.0f,4.0f/8.0f,3.0f/8.0f,2.0f/8.0f,1.0f/8.0f},
-    {8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,7.0f/8.0f,8.0f/8.0f,6.0f/8.0f,5.0f/8.0f,4.0f/8.0f,3.0f/8.0f},
-    {8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f},
-    {8.0f/8.0f,5.0f/8.0f,8.0f/8.0f,7.0f/8.0f,4.0f/8.0f,3.0f/8.0f,2.0f/8.0f,1.0f/8.0f,0.0f/8.0f},
-    {8.0f/8.0f,4.0f/8.0f,7.0f/8.0f,6.0f/8.0f,4.0f/8.0f,2.0f/8.0f,1.0f/8.0f,0.0f/8.0f,0.0f/8.0f},
-    {8.0f/8.0f,5.0f/8.0f,8.0f/8.0f,6.0f/8.0f,5.0f/8.0f,3.0f/8.0f,2.0f/8.0f,1.0f/8.0f,0.0f/8.0f},
-    {8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f},
-    {8.0f/8.0f,6.0f/8.0f,8.0f/8.0f,7.0f/8.0f,5.0f/8.0f,4.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f},
-    {8.0f/8.0f,3.0f/8.0f,7.0f/8.0f,5.0f/8.0f,3.0f/8.0f,2.0f/8.0f,1.0f/8.0f,0.0f/8.0f,0.0f/8.0f},
-    {8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,6.0f/8.0f,4.0f/8.0f,3.0f/8.0f,2.0f/8.0f,1.0f/8.0f},
-    {8.0f/8.0f,4.0f/8.0f,6.0f/8.0f,7.0f/8.0f,5.0f/8.0f,4.0f/8.0f,3.0f/8.0f,2.0f/8.0f,1.0f/8.0f},
-    {8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,6.0f/8.0f,4.0f/8.0f,2.0f/8.0f,0.0f/8.0f},
-    {8.0f/8.0f,8.0f/8.0f,6.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f},
-    {8.0f/8.0f,6.0f/8.0f,8.0f/8.0f,6.0f/8.0f,5.0f/8.0f,4.0f/8.0f,3.0f/8.0f,2.0f/8.0f,0.0f/8.0f},
-    {8.0f/8.0f,5.0f/8.0f,8.0f/8.0f,7.0f/8.0f,6.0f/8.0f,4.0f/8.0f,3.0f/8.0f,2.0f/8.0f,1.0f/8.0f},
-    {8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,6.0f/8.0f,4.0f/8.0f,2.0f/8.0f},
-    {8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,7.0f/8.0f,5.0f/8.0f,3.0f/8.0f,1.0f/8.0f,0.0f/8.0f},
-    {8.0f/8.0f,8.0f/8.0f,6.0f/8.0f,5.0f/8.0f,4.0f/8.0f,2.0f/8.0f,1.0f/8.0f,0.0f/8.0f,0.0f/8.0f},
-    {8.0f/8.0f,4.0f/8.0f,7.0f/8.0f,6.0f/8.0f,4.0f/8.0f,3.0f/8.0f,2.0f/8.0f,1.0f/8.0f,0.0f/8.0f},
-    {8.0f/8.0f,6.0f/8.0f,8.0f/8.0f,7.0f/8.0f,5.0f/8.0f,3.0f/8.0f,2.0f/8.0f,1.0f/8.0f,0.0f/8.0f},
-    {8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,7.0f/8.0f,6.0f/8.0f,4.0f/8.0f,3.0f/8.0f,2.0f/8.0f,1.0f/8.0f},
-    {8.0f/8.0f,7.0f/8.0f,6.0f/8.0f,8.0f/8.0f,7.0f/8.0f,4.0f/8.0f,2.0f/8.0f,0.0f/8.0f,0.0f/8.0f},
-    {8.0f/8.0f,5.0f/8.0f,7.0f/8.0f,6.0f/8.0f,4.0f/8.0f,3.0f/8.0f,1.0f/8.0f,0.0f/8.0f,0.0f/8.0f},
-    {8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,8.0f/8.0f,7.0f/8.0f,5.0f/8.0f,3.0f/8.0f,1.0f/8.0f},
-    {8.0f/8.0f,0.0f/8.0f,8.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f,0.0f/8.0f}
-}};
-constexpr std::array<double,13> hammondRatios {.5,1.5,1.,2.,3.,4.,5.,6.,8.,.9438743126816935,1.0594630943592953,1.4983070768766815,2.0};
-const std::array<float,4097> hammondSineTable=[] {
-    std::array<float,4097> values{};
-    for(size_t i=0;i<values.size();++i)values[i]=(float)std::sin(6.283185307179586*(double)i/4096.0);
-    return values;
-}();
-float hammondSine(double phase)
-{
-    phase-=std::floor(phase);
-    const double position=phase*4096.0;
-    const auto index=std::min((size_t)position,(size_t)4095);
-    const float fraction=(float)(position-(double)index);
-    return hammondSineTable[index]+(hammondSineTable[index+1]-hammondSineTable[index])*fraction;
-}
-void releaseHammondVoice(HammondVoice& voice)
-{
-    if(!voice.active||voice.releasing)return;
-    voice.down=false;voice.releasing=true;voice.releaseAge=0;voice.releaseStart=voice.envelope;
-}
+#include "b3/Factory.h"
+
 
 // Band-limited oscillators and noise exactly as in the desktop AnalogSynthEngine.
 inline float analogWrap(float value){return value-std::floor(value);}
@@ -633,6 +568,8 @@ void releaseLayer(const int layer)
     clearDxLayer(layer);
     analogLayers[(size_t)layer]={};
     hammondLayers[(size_t)layer]={};
+    b3Layers[(size_t)layer].reset();
+    desktopLayers[(size_t)layer].reset();desktopQuiet[layer]=0;desktopTail[layer]=false;
     nordLayers[(size_t)layer]={};
     nsmpLayers[(size_t)layer]={};
     layerModulationEnabled[(size_t)layer]=false;
@@ -645,13 +582,14 @@ void sendAllNotesOff()
     for(auto& channel:physicalKeys)channel.fill(false);
     for(auto& layer:routedNotes)for(auto& channel:layer)channel.fill(0);
     for (int layer=0;layer<kLayerCount;++layer) {
-        if(epLayers[(size_t)layer]){auto& e=*epLayers[(size_t)layer];e.piano.reset();e.effects.reset();e.pedalEnvelope=0;e.pedal.fill(false);}
+        if(epLayers[(size_t)layer]){auto& e=*epLayers[(size_t)layer];e.piano.reset();e.effects.reset();e.pedalEnvelope=e.tone=0;e.phase=0;e.pedal.fill(false);e.volume.fill(1);e.expression.fill(1);for(auto& v:e.smooth)v.reset();e.smooth[4].reset(3);for(auto& v:e.channelGain)v.reset(1);}
         if(fonts[(size_t)layer]!=nullptr)for(int ch=0;ch<16;++ch){tsf_channel_set_sustain(fonts[(size_t)layer],ch,0);tsf_channel_note_off_all(fonts[(size_t)layer],ch);}
         for(auto& voice:dxLayers[(size_t)layer].voices)if(voice.active&&voice.synth){voice.synth->keyup();voice.released=true;}
         // Panic must be immediate; a lost MIDI note-off must never leave an
         // oscillator running while changing screens/devices.
         for(auto& voice:analogLayers[(size_t)layer].voices)voice={};
-        for(auto& voice:hammondLayers[(size_t)layer].voices)voice={};
+        if(b3Layers[(size_t)layer])b3Layers[(size_t)layer]->reset();
+        if(desktopLayers[(size_t)layer])desktopLayers[(size_t)layer]->reset();desktopQuiet[layer]=0;desktopTail[layer]=false;
         for(auto& voice:nordLayers[(size_t)layer].voices)voice={};
         for(auto& voice:nsmpLayers[(size_t)layer].voices)voice={};
         nordLayers[(size_t)layer].pedal.fill(false);nordLayers[(size_t)layer].sostenutoDown.fill(false);
@@ -1038,7 +976,12 @@ Java_com_classickeys_classicplayer_PolySynthEngine_nativeSetAnalogControls(JNIEn
 extern "C" JNIEXPORT void JNICALL
 Java_com_classickeys_classicplayer_PolySynthEngine_nativeActivateHammond(JNIEnv*,jclass,jint layer)
 {
-    if(layer<0||layer>=kLayerCount)return; std::lock_guard<std::mutex> lock(synthMutex); releaseLayer(layer); engineTypes[(size_t)layer]=EngineType::hammond; distributeLayerVoiceBudgets();
+    if(layer<0||layer>=kLayerCount)return;
+    std::unique_ptr<AndroidB3> next;std::unique_ptr<DesktopLayer> fx;
+    try{next=std::make_unique<AndroidB3>();fx=std::make_unique<DesktopLayer>();}catch(...){return;}
+    std::lock_guard<std::mutex> lock(synthMutex);releaseLayer(layer);engineTypes[layer]=EngineType::hammond;distributeLayerVoiceBudgets();
+    b3Layers[layer]=std::move(next);desktopLayers[layer]=std::move(fx);
+    layerRelease[(size_t)layer]=0;
     auto& organ=hammondLayers[(size_t)layer]; organ.bars=hammondBars[0];
 }
 extern "C" JNIEXPORT jint JNICALL
@@ -1051,18 +994,26 @@ Java_com_classickeys_classicplayer_PolySynthEngine_nativeSetHammondPreset(JNIEnv
     if(layer<0||layer>=kLayerCount||preset<0||preset>=(int)hammondNames.size())return JNI_FALSE;
     std::lock_guard<std::mutex> lock(synthMutex); auto& organ=hammondLayers[(size_t)layer]; organ.preset=preset; organ.bars=hammondBars[(size_t)preset];
     organ.leslie=preset==28?2:1; organ.manualLeslie=organ.leslie;organ.modulationWheelOverride=false;
-    organ.percussion=0;organ.click=std::min(organ.click,.1f);organ.percussionSoft=false;organ.percussionSlow=false; organ.voices={}; return JNI_TRUE;
+    const auto& f=hammondFactory[preset];organ.click=f[0];organ.leakage=f[1];organ.drive=f[2];organ.level=f[3];organ.vibrato=(int)f[4];organ.leslie=(int)f[5];organ.manualLeslie=organ.leslie;organ.leslieBalance=f[6];for(int i=0;i<18;i++)organ.extra[i]=f[7+i];
+    organ.percussion=0;organ.percussionSoft=false;organ.percussionSlow=false;return JNI_TRUE;
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_classickeys_classicplayer_PolySynthEngine_nativeHammondAdvanced(JNIEnv* env,jclass,jint layer,jfloatArray data){
+ if(layer<0||layer>=kLayerCount||!data||env->GetArrayLength(data)<18)return;
+ float values[18];env->GetFloatArrayRegion(data,0,18,values);std::lock_guard<std::mutex> lock(synthMutex);
+ for(int i=0;i<18;++i)if(std::isfinite(values[i]))hammondLayers[layer].extra[i]=std::clamp(values[i],0.f,i==1?2.f:1.f);
+}
 extern "C" JNIEXPORT void JNICALL
 Java_com_classickeys_classicplayer_PolySynthEngine_nativeSetHammondControls(JNIEnv* env,jclass,jint layer,jintArray bars,jint leslie,jboolean updateLeslie,jint percussion,jfloat click,jfloat leakage,jfloat drive,jfloat level,jint vibrato,jboolean percussionSoft,jboolean percussionSlow,jfloat leslieBalance)
 {
     if(layer<0||layer>=kLayerCount||bars==nullptr||env->GetArrayLength(bars)<9)return;
     jint values[9]{};env->GetIntArrayRegion(bars,0,9,values);std::lock_guard<std::mutex> lock(synthMutex);
-    auto& organ=hammondLayers[(size_t)layer];for(int i=0;i<9;++i)organ.bars[(size_t)i]=std::clamp(values[i],0,8)/8.0f;
+    auto& organ=hammondLayers[(size_t)layer];for(int i=0;i<9;++i){float next=std::clamp(values[i],0,8)/8.0f;if(next!=organ.bars[i])organ.preset=-1;organ.bars[i]=next;}
     if(updateLeslie==JNI_TRUE){organ.leslie=std::clamp((int)leslie,0,2);organ.manualLeslie=organ.leslie;organ.modulationWheelOverride=false;}
     organ.percussion=percussion==2||percussion==3?(int)percussion:0;
     organ.vibrato=std::clamp((int)vibrato,0,6);organ.percussionSoft=percussionSoft==JNI_TRUE;organ.percussionSlow=percussionSlow==JNI_TRUE;
+    organ.extra[4]=1-std::clamp((float)leslieBalance,0.f,1.f);
     organ.leslieBalance=std::isfinite((float)leslieBalance)?std::clamp((float)leslieBalance,0.0f,1.0f):.5f;
     organ.click=std::clamp((float)click,0.0f,1.0f);organ.leakage=std::clamp((float)leakage,0.0f,1.0f);
     organ.drive=std::clamp((float)drive,0.0f,1.0f);organ.level=std::clamp((float)level,0.0f,1.0f);
@@ -1354,7 +1305,7 @@ static void applyNoteOn(jint note, jint velocity, jint midiChannel)
                 old.active=false;old.note=-1;old.read=N;
             }
             if(epLayers[li])epLayers[li]->piano.allNotesOff(midiChannel,true);
-            for(auto& old:hammondLayers[li].voices)old={};
+            if(b3Layers[li])b3Layers[li]->midi(0xb0,123,0);
             for(auto& old:nordLayers[li].voices)old={};
             for(auto& old:nsmpLayers[li].voices)old={};
             const bool analogLegato=engineTypes[li]==EngineType::analog&&analogLayers[li].monophonic&&layerMidiMode[li]==0;
@@ -1431,34 +1382,7 @@ static void applyNoteOn(jint note, jint velocity, jint midiChannel)
             target->transition.last=previousAnalogSample;target->transition.retarget();
         }
         else if(engineTypes[(size_t)layer]==EngineType::hammond) {
-            auto& organ=hammondLayers[(size_t)layer];
-            bool first=true;
-            for(int i=0;i<voiceBudget;++i){auto& voice=organ.voices[(size_t)i];if(voice.active){
-                if(voice.down)first=false;
-                if(voice.note==routedNote&&voice.channel==midiChannel)releaseHammondVoice(voice);
-            }}
-            HammondVoice* target=nullptr;
-            for(int i=0;i<voiceBudget;++i)if(!organ.voices[(size_t)i].active){target=&organ.voices[(size_t)i];break;}
-            if(target==nullptr){
-                target=&organ.voices.front();
-                for(int i=1;i<voiceBudget;++i){auto& voice=organ.voices[(size_t)i];if((voice.releasing&&!target->releasing)||(voice.releasing==target->releasing&&voice.envelope<target->envelope))target=&voice;}
-            }
-            *target={};target->active=target->down=true;target->note=routedNote;target->channel=midiChannel;
-            const double base=440.0*std::pow(2.0,((double)routedNote-69.0)/12.0);
-            const double highest=std::min(440.0*std::pow(2.0,(114.0-69.0)/12.0),kSampleRate*.45);
-            const double lowest=440.0*std::pow(2.0,(24.0-69.0)/12.0);
-            for(size_t partial=0;partial<hammondRatios.size();++partial){
-                double frequency=base*hammondRatios[partial];
-                while(frequency>highest)frequency*=.5;
-                while(frequency<lowest)frequency*=2.0;
-                target->step[partial]=frequency/kSampleRate;
-            }
-            if(first&&organ.percussion>0){
-                target->percussion=organ.percussionSoft?.072f:.12f;
-                target->percussionSlow=organ.percussionSlow;
-                target->percussionStep=std::min(base*organ.percussion,kSampleRate*.45)/kSampleRate;
-            }
-            target->click=organ.click*.06f;
+            if(b3Layers[li])b3Layers[li]->midi(0x90,routedNote,routedVelocity);
         }
     }
 }
@@ -1485,6 +1409,7 @@ static void applyNoteOff(jint note, jint midiChannel)
             routedNotes[li][(size_t)midiChannel][(size_t)note]=0;
             continue;
         }
+        if(type==EngineType::hammond&&b3Layers[li])b3Layers[li]->midi(0x80,routedNote,0);
         if(type==EngineType::electricPiano&&epLayers[li]){
             epLayers[li]->piano.noteOff(routedNote,midiChannel);
             routedNotes[li][(size_t)midiChannel][(size_t)note]=0;continue;
@@ -1494,9 +1419,6 @@ static void applyNoteOff(jint note, jint midiChannel)
                 nord_android::noteOff(nordLayers[li],routedNote,midiChannel,true,layerRelease[li]);
             if(type==EngineType::nsmp)
                 nsmp_android::noteOff(nsmpLayers[li],routedNote,midiChannel,true,layerRelease[li]);
-            if(type==EngineType::hammond)
-                for(auto& voice:hammondLayers[li].voices)
-                    if(voice.active&&voice.note==routedNote&&voice.channel==midiChannel)voice.down=false;
             continue;
         }
         // Retain routing while the pedal holds a released key, so pedal-up
@@ -1511,9 +1433,6 @@ static void applyNoteOff(jint note, jint midiChannel)
                 if (voice.active && voice.note == routedNote && voice.channel==midiChannel && voice.synth) {voice.synth->keyup();voice.released=true;}
         // With no sustain hold, close the custom-engine envelope normally.
         if (type == EngineType::analog) analogNoteOff(li,routedNote,midiChannel);
-        if (type == EngineType::hammond)
-            for (auto& voice: hammondLayers[(size_t)layer].voices)
-                if (voice.active && voice.note == routedNote && voice.channel==midiChannel) releaseHammondVoice(voice);
         if (type == EngineType::nord)
             nord_android::noteOff(nordLayers[li],routedNote,midiChannel,false,layerRelease[li]);
         if (type == EngineType::nsmp)
@@ -1538,10 +1457,14 @@ static void applyControl(jint controller, jint value, jint midiChannel)
         if(cc==1&&layerModulationEnabled[li])e.panel.panRate=12.f*v;
         if(cc==7)e.volume[(size_t)midiChannel]=v;
         if(cc==11)e.expression[(size_t)midiChannel]=v;
-        if(cc==7||cc==11)e.piano.setChannelGain(midiChannel,e.volume[(size_t)midiChannel]*e.expression[(size_t)midiChannel]);
+
         if(cc==64){const bool down=layerSustainEnabled[li]&&(((value&127)>=64)!=sustainInverted.load(std::memory_order_relaxed));if(down!=e.pedal[(size_t)midiChannel])e.pedalEnvelope=e.panel.pedalNoise*.008f;e.pedal[(size_t)midiChannel]=down;e.piano.sustain(down,midiChannel);}
         if(cc==120||cc==123){e.piano.allNotesOff(midiChannel,cc==120);routedNotes[li][(size_t)midiChannel].fill(0);}
         if(cc==121){e.volume[(size_t)midiChannel]=e.expression[(size_t)midiChannel]=1;e.piano.setChannelGain(midiChannel,1);e.piano.sustain(false,midiChannel);e.piano.pitchBend(midiChannel,8192);}
+    }
+    for(int layer=0;layer<kLayerCount;++layer)if(b3Layers[layer]&&(layerMidiChannel[layer]<0||layerMidiChannel[layer]==midiChannel)){
+        const int cc=controller&127;if(cc==64)b3Layers[layer]->midi(0xb0,64,layerSustainEnabled[layer]&&(((value&127)>=64)!=sustainInverted.load())?127:0);
+        else if(cc==7||cc==11||cc==121||cc==120||cc==123)b3Layers[layer]->midi(0xb0,cc,value&127);
     }
     if((controller&0x7f)==1){
         const float wheel=std::clamp((float)(value&0x7f)/127.0f,0.0f,1.0f);
@@ -1596,8 +1519,7 @@ static void applyControl(jint controller, jint value, jint midiChannel)
                     if (engineTypes[li] == EngineType::analog) {
                         analogNoteOff(li,routedNote,midiChannel);
                     } else if (engineTypes[li] == EngineType::hammond) {
-                        for (auto& voice: hammondLayers[li].voices)
-                            if (voice.active && voice.note == routedNote && voice.channel==midiChannel) releaseHammondVoice(voice);
+                        if(b3Layers[li])b3Layers[li]->midi(0x80,routedNote,0);
                     } else if (engineTypes[li] == EngineType::dx7) {
                         for (auto& voice: dxLayers[li].voices)
                             if (voice.active && voice.note == routedNote && voice.channel==midiChannel && voice.synth) {voice.synth->keyup();voice.released=true;}
@@ -1669,7 +1591,7 @@ Java_com_classickeys_classicplayer_PolySynthEngine_nativeActiveVoices(JNIEnv*,jc
     if(engineTypes[layer]==EngineType::sf2&&fonts[layer])return tsf_active_voice_count(fonts[layer]);
     if(engineTypes[layer]==EngineType::dx7)for(auto& voice:dxLayers[layer].voices)if(voice.active)++count;
     if(engineTypes[layer]==EngineType::analog)for(auto& voice:analogLayers[layer].voices)if(voice.active)++count;
-    if(engineTypes[layer]==EngineType::hammond)for(auto& voice:hammondLayers[layer].voices)if(voice.active)++count;
+    if(engineTypes[layer]==EngineType::hammond&&b3Layers[layer])return b3Layers[layer]->activeVoiceCount();
     if(engineTypes[layer]==EngineType::electricPiano&&epLayers[layer])return epLayers[layer]->piano.activeVoices();
     if(engineTypes[layer]==EngineType::nord)return nord_android::activeVoices(nordLayers[(size_t)layer]);
     if(engineTypes[layer]==EngineType::nsmp)return nsmp_android::activeVoices(nsmpLayers[(size_t)layer]);
@@ -1735,7 +1657,6 @@ static bool renderClassicPlayerPcmImpl(int16_t* output,int frames,bool realtime)
     // this block; clearing all 2048 frames for each USB sub-block wasted CPU.
     std::array<float, kMaxFrames * 2> mix;
     std::array<float, kMaxFrames * 2> reverbSend;
-    std::array<float,kMaxFrames> hammondSide;
     std::fill_n(mix.data(),samples,0.0f);
     std::fill_n(reverbSend.data(),samples,0.0f);
     for (int layer = 0; layer < kLayerCount; ++layer)
@@ -1744,7 +1665,7 @@ static bool renderClassicPlayerPcmImpl(int16_t* output,int frames,bool realtime)
         auto* font = fonts[(size_t) layer];
         if (engineTypes[(size_t)layer]==EngineType::empty) continue;
         {
-            const bool silentLayer=layerGains[li]<=0.0f&&smoothedLayerGains[li]<=0.00001f;
+            const bool silentLayer=!desktopLayers[li]&&layerGains[li]<=0.0f&&smoothedLayerGains[li]<=0.00001f;
             if(!silentLayer)silentSamples[li]=0;
             else{
                 if(silentSamples[li]==0){
@@ -1754,7 +1675,7 @@ static bool renderClassicPlayerPcmImpl(int16_t* output,int frames,bool realtime)
                     for(auto& old:nordLayers[li].voices)old={};
                     for(auto& old:nsmpLayers[li].voices)old={};
                     for(auto& old:analogLayers[li].voices)old={};
-                    for(auto& old:hammondLayers[li].voices)old={};
+                    if(b3Layers[li])b3Layers[li]->midi(0xb0,123,0);
                     for(auto& old:dxLayers[li].voices){
                         if(old.active&&old.synth){old.synth->keyup();old.released=true;}
                         old.active=false;old.note=-1;old.read=N;
@@ -1764,23 +1685,28 @@ static bool renderClassicPlayerPcmImpl(int16_t* output,int frames,bool realtime)
                 silentSamples[li]+=std::max(frames,1);
             }
         }
+        const bool desktopVoice=(epLayers[li]&&(epLayers[li]->piano.activeVoices()>0||epLayers[li]->pedalEnvelope>1.e-8f))||(b3Layers[li]&&b3Layers[li]->active());
+        if(desktopLayers[li]&&!desktopVoice&&!desktopTail[li])continue;
         const bool originalSf2=engineTypes[li]==EngineType::sf2&&sf2OriginalSound[li];
         std::memset(scratch.data(), 0, (size_t) samples * sizeof(float));
         if(engineTypes[(size_t)layer]==EngineType::sf2 && font!=nullptr) tsf_render_float(font, scratch.data(), frames, TSF_FALSE);
         else if(engineTypes[li]==EngineType::electricPiano&&epLayers[li]){
-            auto& e=*epLayers[li];const float smoothing=1.0f-std::exp(-1.0f/(.02f*kSampleRate));
+            auto& e=*epLayers[li];
+            for(int k=0;k<6;++k)e.smooth[k].set(k==4?.5f+11.5f*e.controls[k]:e.controls[k]);
+            for(int ch=0;ch<16;++ch)e.channelGain[ch].set(e.volume[ch]*e.expression[ch]);
+            e.piano.setVoicing(e.panel.tuning,e.panel.mechNoise,e.panel.timbre,e.panel.hardness,e.panel.strike,e.panel.model);
             e.piano.setRelease(std::pow(4.0,2*e.controls[1]-1)*std::pow(2.,e.panel.damper/100.)*std::max(.1,(double)layerRelease[li]/.2));
             for(int frame=0;frame<frames;++frame){
-                for(size_t k=0;k<6;++k)e.smooth[k]+=(e.controls[k]-e.smooth[k])*smoothing;
-                float x=0;e.piano.process(&x,1);// The Android final mix already supplies the desktop +6 dB trim.
-                x*=ep::outputCalibration/1.995262315f;
-                if(e.pedalEnvelope>1.e-8f){x+=e.noise.next()*e.pedalEnvelope;e.pedalEnvelope*=std::exp(-1.f/(.012f*kSampleRate));}
+                for(int ch=0;ch<16;++ch)e.piano.setChannelGain(ch,e.channelGain[ch].next());
+                float x=0;e.piano.process(&x,1);
+                x*=ep::outputCalibration;
+                if(e.pedalEnvelope>1.e-8f){x+=e.noise.next()*e.pedalEnvelope;e.pedalEnvelope*=float(std::exp(-1./(.012*kSampleRate)));}
                 x*=cr::dbToGain(e.panel.level)*(e.panel.volume/.75f);
-                const float drive=e.smooth[3];if(drive>0)x=std::tanh(x*(1+4*drive))/(1+2*drive);
-                const float a=1.0f-std::exp(-6.2831853f*(500*std::pow(30.0f,e.smooth[2]))/kSampleRate);
-                e.tone+=a*(x-e.tone);x=e.tone*e.smooth[0];
-                e.phase+=(.5+11.5*e.smooth[4])/kSampleRate;e.phase-=std::floor(e.phase);
-                const float pan=e.smooth[5]*std::sin(e.phase*6.283185307179586);
+                const float drive=e.smooth[3].next();if(drive>0)x=std::tanh(x*(1+4*drive))/(1+2*drive);
+                const float a=1.f-float(std::exp(-2*3.14159265358979323846*(500*std::pow(30.f,e.smooth[2].next()))/double(kSampleRate)));
+                e.tone+=a*(x-e.tone);x=e.tone;
+                e.phase+=e.smooth[4].next()/double(kSampleRate);e.phase-=std::floor(e.phase);
+                const float pan=e.smooth[5].next()*std::sin(e.phase*6.283185307179586);
                 const int pos=frame%256;e.left[(size_t)pos]=x*(1-pan);e.right[(size_t)pos]=x*(1+pan);
                 if(pos==255||frame==frames-1){const int count=pos+1,start=frame-pos;
                     e.effects.process(e.left.data(),e.right.data(),count,e.panel);
@@ -1834,108 +1760,12 @@ static bool renderClassicPlayerPcmImpl(int16_t* output,int frames,bool realtime)
             for(int sample=0;sample<frames;++sample) scratch[(size_t)sample*2+1]=scratch[(size_t)sample*2];
         }
         else if(engineTypes[(size_t)layer]==EngineType::hammond) {
-            auto& organ=hammondLayers[(size_t)layer];
-            const int attackSamples=std::max(1,(int)(layerAttack[li]*kSampleRate));
-            const int releaseSamples=std::max(1,(int)(std::max(15.0f,layerRelease[li]*1000.0f)*.001f*kSampleRate));
-            const float barSmoothing=1.0f-std::exp(-1.0f/(.015f*kSampleRate));
-            const float percussionDecay=std::exp(std::log(.0001f/.12f)/(.08f*kSampleRate));
-            const float percussionDecaySlow=std::exp(std::log(.0001f/.12f)/(.28f*kSampleRate));
-            static constexpr float vibratoDepthMs[3]={.12f,.25f,.40f};
-            const float vibratoDepthTarget=organ.vibrato==0?0.0f:vibratoDepthMs[(organ.vibrato-1)%3];
-            const float vibratoWetTarget=organ.vibrato==0?0.0f:organ.vibrato<=3?1.0f:.5f;
-            const float clickDecay=std::exp(-8.0f/(kSampleRate*.015f));
-            const float crossoverCoefficient=1.0f-std::exp(-6.2831853f*800.0f/kSampleRate);
-            const float rotaryDepthSmoothing=1.0f-std::exp(-1.0f/(.02f*kSampleRate));
-            const float drive=std::clamp(organ.drive,0.0f,1.0f);
-            std::array<float,9> barTargets{};
-            for(size_t d=0;d<barTargets.size();++d){
-                const float drawbar=(d==8&&organ.percussion>0)?0.0f:organ.bars[d]*8.0f;
-                barTargets[d]=drawbar>0.0f?.085f*std::pow(10.0f,(drawbar-8.0f)*3.0f/20.0f):0.0f;
-            }
-            for(int sample=0;sample<frames;++sample){
-                for(size_t d=0;d<organ.smoothedBars.size();++d)
-                    organ.smoothedBars[d]+=(barTargets[d]-organ.smoothedBars[d])*barSmoothing;
-                float value=0.0f;
-                for(int voiceIndex=0;voiceIndex<layerVoiceBudgets[li];++voiceIndex){
-                    auto& voice=organ.voices[(size_t)voiceIndex];
-                    if(!voice.active)continue;
-                    if(voice.releasing){
-                        if(++voice.releaseAge>=releaseSamples){voice={};continue;}
-                        const float phase=(float)voice.releaseAge/(float)releaseSamples;
-                        voice.envelope=voice.releaseStart*.5f*(1.0f+std::cos(3.14159265359f*phase));
-                    }else{
-                        if(++voice.age>kInternalVoiceSafetySamples){voice={};continue;}
-                        voice.envelope=.24f*std::min(1.0f,(float)voice.age/(float)attackSamples);
-                    }
-                    float tone=0.0f;
-                    for(size_t partial=0;partial<hammondRatios.size();++partial){
-                        float amplitude=organ.leakage*.002f;
-                        if(partial<9)amplitude=organ.smoothedBars[partial];
-                        voice.phase[partial]+=voice.step[partial];
-                        voice.phase[partial]-=std::floor(voice.phase[partial]);
-                        tone+=hammondSine(voice.phase[partial])*amplitude;
-                    }
-                    if(voice.percussion>1.0e-6f){
-                        tone+=hammondSine(voice.percussionPhase)*voice.percussion;
-                        voice.percussionPhase+=voice.percussionStep;
-                        voice.percussionPhase-=std::floor(voice.percussionPhase);
-                        voice.percussion*=voice.percussionSlow?percussionDecaySlow:percussionDecay;
-                    }
-                    if(voice.click>1.0e-7f){
-                        organ.noise=organ.noise*1664525u+1013904223u;
-                        tone+=((float)(organ.noise>>8)/8388608.0f-1.0f)*voice.click;
-                        voice.click*=clickDecay;
-                    }
-                    value+=tone*voice.envelope;
-                }
-                value=value*(1.0f-drive)+std::tanh(2.0f*value*(1.0f+drive*8.0f))/std::tanh(2.0f)*drive/(1.0f+drive*2.0f);
-                value*=organ.level;
-                {
-                    // Scanner vibrato/chorus (same model as the desktop engine).
-                    organ.vibratoDepthSmoothed+=(vibratoDepthTarget-organ.vibratoDepthSmoothed)*rotaryDepthSmoothing;
-                    organ.vibratoWetSmoothed+=(vibratoWetTarget-organ.vibratoWetSmoothed)*rotaryDepthSmoothing;
-                    organ.vibratoDelay[(size_t)organ.vibratoPosition]=value;
-                    organ.vibratoPhase+=6.9/kSampleRate;organ.vibratoPhase-=std::floor(organ.vibratoPhase);
-                    const float wet=organ.vibratoWetSmoothed;
-                    if(wet>.0001f){
-                        const double offset=(.0012+.001*organ.vibratoDepthSmoothed*(1.0+hammondSine(organ.vibratoPhase)))*kSampleRate;
-                        const int whole=(int)std::floor(offset),size=kHammondVibratoFrames;
-                        const int a=(organ.vibratoPosition-whole+size)%size,b=(a+size-1)%size;
-                        const float fraction=(float)(offset-whole);
-                        const float modulated=organ.vibratoDelay[(size_t)a]+fraction*(organ.vibratoDelay[(size_t)b]-organ.vibratoDelay[(size_t)a]);
-                        value=value*(1.0f-wet)+modulated*wet;
-                    }
-                    organ.vibratoPosition=(organ.vibratoPosition+1)%kHammondVibratoFrames;
-                }
-                organ.balanceSmoothed+=(organ.leslieBalance-organ.balanceSmoothed)*rotaryDepthSmoothing;
-                const float bandGain[2]={std::min(2.0f,2.0f*(1.0f-organ.balanceSmoothed)),std::min(2.0f,2.0f*organ.balanceSmoothed)};
-                organ.crossover+=crossoverCoefficient*(value-organ.crossover);
-                const float bands[2]={organ.crossover,value-organ.crossover};
-                const float targetDepth=organ.leslie>0?1.0f:0.0f;
-                organ.rotaryDepth+=(targetDepth-organ.rotaryDepth)*rotaryDepthSmoothing;
-                float left=0.0f,right=0.0f;
-                for(int rotor=0;rotor<2;++rotor){
-                    const double rate=organ.leslie==2?(rotor?6.2:5.4):organ.leslie==1?(rotor?.8:.65):0.0;
-                    organ.rotorPhase[(size_t)rotor]+=rate/kSampleRate;
-                    organ.rotorPhase[(size_t)rotor]-=std::floor(organ.rotorPhase[(size_t)rotor]);
-                    const float modulation=hammondSine(organ.rotorPhase[(size_t)rotor])*organ.rotaryDepth;
-                    auto& delay=organ.rotaryDelay[(size_t)rotor];
-                    delay[(size_t)organ.rotaryDelayPosition]=bands[rotor];
-                    const double offset=(.006+modulation*(rotor?.00012:.00006))*kSampleRate;
-                    const int whole=(int)std::floor(offset),size=(int)delay.size();
-                    const int a=(organ.rotaryDelayPosition-whole+size)%size,b=(a+size-1)%size;
-                    const float fraction=(float)(offset-whole);
-                    const float rotated=(delay[(size_t)a]+fraction*(delay[(size_t)b]-delay[(size_t)a]))
-                            *(.82f+modulation*(rotor?.05f:.03f))*bandGain[rotor];
-                    const float pan=std::clamp(modulation*(rotor?1.f:-.7f),-1.f,1.f);
-                    left+=rotated*std::sqrt(.5f*(1.0f-pan));
-                    right+=rotated*std::sqrt(.5f*(1.0f+pan));
-                }
-                organ.rotaryDelayPosition=(organ.rotaryDelayPosition+1)%kHammondDelayFrames;
-                scratch[(size_t)sample*2]=(left+right)*.5f;
-                scratch[(size_t)sample*2+1]=scratch[(size_t)sample*2];
-                hammondSide[(size_t)sample]=(left-right)*.5f;
-            }
+            auto& o=hammondLayers[li];AndroidB3::Controls c;
+            for(int i=0;i<9;++i)c.bars[i]=(int)std::lround(o.bars[i]*8);
+            c.extra=o.extra;c.percussion=o.percussion;c.vibrato=o.vibrato;c.leslie=o.leslie;c.soft=o.percussionSoft;c.slow=o.percussionSlow;
+            c.click=o.click;c.leak=o.leakage;c.drive=o.drive;c.level=1;c.balance=o.leslieBalance;
+            c.attack=layerAttack[li]>.005f?layerAttack[li]:0;c.release=std::max(.006f,layerRelease[li]);
+            if(b3Layers[li])b3Layers[li]->process(scratch.data(),frames,c);
         }
         else if(engineTypes[(size_t)layer]==EngineType::analog) {
             // Same model as the desktop AnalogSynthEngine in its approved "browser 12 dB" mode.
@@ -2028,6 +1858,20 @@ static bool renderClassicPlayerPcmImpl(int16_t* output,int frames,bool realtime)
             }
             for(int sample=0;sample<frames;++sample) scratch[(size_t)sample*2+1]=scratch[(size_t)sample*2];
         }
+        if(desktopLayers[li]&&(engineTypes[li]==EngineType::electricPiano||engineTypes[li]==EngineType::hammond)){
+            DesktopRouting c;c.rhodes=engineTypes[li]==EngineType::electricPiano;c.gain=layerGains[li];c.pan=layerPan[li];
+            c.level=c.rhodes?epLayers[li]->controls[0]:hammondLayers[li].level*hammondPresetTrim(hammondLayers[li].preset);
+            c.cutoff=layerCutoff[li];c.reverb=layerReverbSend[li];c.size=layerReverbSize[li];c.damping=layerReverbDamping[li];c.width=layerReverbWidth[li];c.chorus=layerChorusMix[li];
+            c.comp=layerCompressorMix[li];c.threshold=compressorThreshold[li];c.ratio=compressorRatio[li];c.attack=compressorAttack[li];c.release=compressorRelease[li];c.makeup=compressorMakeupDb[li];
+            c.low=eqLow[li];c.mid=eqMid[li];c.high=eqHigh[li];c.lowHz=eqLowFrequency[li];c.midHz=eqMidFrequency[li];c.highHz=eqHighFrequency[li];c.lowQ=eqLowQ[li];c.midQ=eqMidQ[li];c.highQ=eqHighQ[li];
+            desktopLayers[li]->process(scratch.data(),frames,c);
+            const float effectPeak=desktopLayers[li]->tailPeak();
+            if(desktopVoice||effectPeak>1.e-6f){desktopTail[li]=true;desktopQuiet[li]=0;}
+            else if(desktopTail[li]){desktopQuiet[li]+=frames;if(desktopQuiet[li]>=kSampleRate*2)desktopTail[li]=false;}
+            for(int frame=0;frame<frames;++frame){float master=smoothedMasterGain+(masterGain*blockFade-smoothedMasterGain)*(float)frame/std::max(1,frames);
+                for(int ch=0;ch<2;++ch){float x=scratch[(size_t)frame*2+ch]*master;mix[(size_t)frame*2+ch]+=x;renderedPeaks[li]=std::max(renderedPeaks[li],std::abs(x));}}
+            smoothedLayerGains[li]=layerGains[li];smoothedLayerPan[li]=layerPan[li];continue;
+        }
         const float targetLayer = layerGains[(size_t) layer];
         const float outputCalibration=engineTypes[li]==EngineType::hammond
                 ?kHammondOutputCalibration*hammondPresetTrim(hammondLayers[li].preset):1.0f;
@@ -2037,12 +1881,13 @@ static bool renderClassicPlayerPcmImpl(int16_t* output,int frames,bool realtime)
         const float layerStep = (targetLayer - smoothedLayerGains[(size_t)layer]) / (float)std::max(frames, 1);
         const float panStep=(layerPan[(size_t)layer]-smoothedLayerPan[(size_t)layer])/(float)std::max(frames,1);
         const float masterStep = (targetMaster - smoothedMasterGain) / (float)std::max(frames, 1);
-        const bool useCutoff=layerCutoff[li]<99.999f;
+        const bool desktopTone=engineTypes[li]==EngineType::electricPiano||engineTypes[li]==EngineType::hammond;
+        const bool useCutoff=layerCutoff[li]<(desktopTone?99.5f:99.999f);
         const bool useLowEq=eqLow[li]!=0.0f, useMidEq=eqMid[li]!=0.0f,
                 useHighEq=eqHigh[li]!=0.0f, useHighPass=eqHighPassHz[li]>20.0f,
                 useLowPass=eqLowPassHz[li]<20000.0f;
         const bool useEq=useLowEq||useMidEq||useHighEq||useHighPass||useLowPass;
-        const float cutoffHz=20.0f*std::pow(900.0f,layerCutoff[li]/100.0f);
+        const float cutoffHz=desktopTone?40.0f*std::pow(450.0f,layerCutoff[li]/100.0f):20.0f*std::pow(900.0f,layerCutoff[li]/100.0f);
         const float cutoffAlpha=1.0f-std::exp(-6.2831853f*cutoffHz/(float)kSampleRate);
         const float makeupGain=std::pow(10.0f,compressorMakeupDb[li]/20.0f);
         const float attackDetector=std::exp(-1.0f/(std::max(0.0001f,compressorAttack[li])*(float)kSampleRate));
@@ -2080,7 +1925,6 @@ static bool renderClassicPlayerPcmImpl(int16_t* output,int frames,bool realtime)
             // is only needed when the compressor mix actually uses it.
             const float compressionGain=(!originalSf2&&layerCompressorMix[li]>0.0f&&envelope>threshold)
                     ?(threshold+(envelope-threshold)/compressorRatio[li])/envelope:1.0f;
-            const float side=engineTypes[li]==EngineType::hammond?hammondSide[(size_t)frame]:0.0f;
             for(int channel=0;channel<2;++channel){
                 float& value=shaped[(size_t)channel];
                 const float compressed=value*compressionGain;
@@ -2096,7 +1940,7 @@ static bool renderClassicPlayerPcmImpl(int16_t* output,int frames,bool realtime)
                 }
                 layerChorusBuffer[li][(size_t)channel][(size_t)cursor]=dryShaped;
                 layerChorusCursor[li][(size_t)channel]=(cursor+1)%kChorusFrames;
-                scratch[(size_t)frame*2+(size_t)channel]=value+(channel==0?side:-side);
+                scratch[(size_t)frame*2+(size_t)channel]=value;
             }
             const float gain = (smoothedLayerGains[(size_t)layer] + layerStep * frame) *
                     (smoothedMasterGain + masterStep * frame);
@@ -2106,8 +1950,9 @@ static bool renderClassicPlayerPcmImpl(int16_t* output,int frames,bool realtime)
             // TSF supplies stereo in both SF2 modes. Processing must not
             // silently add a -3 dB center-pan attenuation to its dry signal.
             const bool stereoSf2=engineTypes[li]==EngineType::electricPiano||engineTypes[li]==EngineType::sf2||engineTypes[li]==EngineType::nord||engineTypes[li]==EngineType::nsmp;
-            const float leftPan=stereoSf2?std::min(1.0f,1.0f-pan):(fixedPan?fixedLeft:std::cos((pan+1.0f)*0.7853981634f));
-            const float rightPan=stereoSf2?std::min(1.0f,1.0f+pan):(fixedPan?fixedRight:std::sin((pan+1.0f)*0.7853981634f));
+            const bool desktopPan=engineTypes[li]==EngineType::electricPiano||engineTypes[li]==EngineType::hammond;
+            const float leftPan=desktopPan?std::sqrt(1-pan):stereoSf2?std::min(1.0f,1.0f-pan):(fixedPan?fixedLeft:std::cos((pan+1.0f)*0.7853981634f));
+            const float rightPan=desktopPan?std::sqrt(1+pan):stereoSf2?std::min(1.0f,1.0f+pan):(fixedPan?fixedRight:std::sin((pan+1.0f)*0.7853981634f));
             for(int channel=0;channel<2;++channel){
                 const size_t sample=(size_t)frame*2+(size_t)channel;
                 const float sideGain=channel==0?leftPan:rightPan;
@@ -2210,9 +2055,9 @@ Java_com_classickeys_classicplayer_PolySynthEngine_nativeActivateElectricPiano(J
     if(layer<0||layer>=kLayerCount)return JNI_FALSE;
     try{
     // Construction/EQ fitting is expensive: always prepare off the audio thread and outside synthMutex.
-    auto next=std::make_unique<ElectricPianoLayer>();next->piano.prepare(kSampleRate);next->effects.prepare(kSampleRate);next->panel.panOn=1;
+    auto next=std::make_unique<ElectricPianoLayer>();next->piano.prepare(kSampleRate);next->effects.prepare(kSampleRate);next->panel.panOn=1;auto fx=std::make_unique<DesktopLayer>();
     std::lock_guard<std::mutex> lock(synthMutex);if(loadRequests[(size_t)layer].load()!=request)return JNI_FALSE;releaseLayer(layer);
-    epLayers[(size_t)layer]=std::move(next);engineTypes[(size_t)layer]=EngineType::electricPiano;
+    epLayers[(size_t)layer]=std::move(next);desktopLayers[(size_t)layer]=std::move(fx);engineTypes[(size_t)layer]=EngineType::electricPiano;
     layerRelease[(size_t)layer]=0;layerModulationEnabled[(size_t)layer]=true;distributeLayerVoiceBudgets();return JNI_TRUE;
     }catch(...){return JNI_FALSE;}
 }

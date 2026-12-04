@@ -243,6 +243,8 @@ final class PolySynthEngine {
     private static native void nativeActivateHammond(int layer);
     private static native int nativeHammondPresetCount();
     private static native String nativeHammondPresetName(int preset);
+    private static native void nativeHammondAdvanced(int layer,float[] values);
+    void setHammondAdvanced(int layer,float[] values){nativeHammondAdvanced(layer,values);}
     private static native boolean nativeSetHammondPreset(int layer, int preset);
     private static native void nativeSetHammondControls(int layer, int[] bars, int leslie, boolean updateLeslie, int percussion, float click, float leakage, float drive, float level, int vibrato, boolean percussionSoft, boolean percussionSlow, float leslieBalance);
     private static native void nativeUnloadAll();

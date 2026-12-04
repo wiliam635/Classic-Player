@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <new>
+#include "panel_fixture.h"
 static bool forbidAllocation=false;
 void* operator new(std::size_t n){assert(!forbidAllocation);if(auto p=std::malloc(n))return p;throw std::bad_alloc();}
 void operator delete(void* p) noexcept {std::free(p);}
@@ -110,6 +111,51 @@ static void organPresets(){
     }
     hammondLayers[0].click=.03f;
     Java_com_classickeys_classicplayer_PolySynthEngine_nativeSetHammondPreset(nullptr,nullptr,0,0);
-    assert(hammondLayers[0].click==.03f);
+    assert(hammondLayers[0].click==.1f); // selecting a factory sound resets its voicing
 }
-int main(){organPresets();panelEffects();ceiling();pitchAndChannels();rhodes();masterTrim();std::cout<<"PASS: +6 dB final trim, peak ceiling, neutral bypass, release, Rhodes MIDI routing, channels, pedal, pitch, 64 voices, 49 panel parameters/effects, CC1 rate, reverb reload, Hammond trim, allocation-free audio\n";}
+extern "C" void compareB3();
+extern "C" void compareRawRhodes();
+extern "C" void* referenceRhodesCreate(int,const DesktopRouting*,int);
+extern "C" void referenceRhodesDelete(void*);
+extern "C" void referenceRhodesMidi(void*,bool,int,int);
+extern "C" void referenceRhodesRender(void*,float*,int);
+static void compareRhodes(){
+ double maximum=0,totalError=0;long samples=0;
+ for(int variant=0;variant<2;variant++)for(int preset=0;preset<7;preset++){
+  silence();++loadRequests[0];assert(Java_com_classickeys_classicplayer_PolySynthEngine_nativeActivateElectricPiano(nullptr,nullptr,0,loadRequests[0]));
+  auto& e=*epLayers[0];e.controls=ep::factoryPresets[preset];if(e.controls[5]>0){e.panel.panDepth=e.controls[5];e.controls[5]=0;}
+  if(variant)densePanel(e.panel);
+  DesktopRouting c;c.rhodes=true;c.gain=.8f;c.pan=.23f;c.cutoff=73;c.reverb=.32f;c.comp=.44f;c.low=1.5f;c.mid=-2;c.high=1;c.chorus=.15f;
+  layerGains[0]=smoothedLayerGains[0]=c.gain;layerPan[0]=smoothedLayerPan[0]=c.pan;layerCutoff[0]=c.cutoff;layerReverbSend[0]=c.reverb;layerCompressorMix[0]=c.comp;layerChorusMix[0]=c.chorus;
+  eqLow[0]=c.low;eqMid[0]=c.mid;eqHigh[0]=c.high;layerSensitivityOff[0]=false;layerVelocityCurve[0]=0;
+  void* ref=referenceRhodesCreate(preset,&c,variant);std::array<int16_t,512> pcm{};std::array<float,512> expected{};
+  for(int block=0;block<260;block++){
+   if(block==0||block==90)for(int note:{48,60,64,67}){applyNoteOn(note,100,0);referenceRhodesMidi(ref,true,note,100);}
+   if(block==60||block==150)for(int note:{48,60,64,67}){applyNoteOff(note,0);referenceRhodesMidi(ref,false,note,0);}
+   assert(renderClassicPlayerPcm(pcm.data(),256,false));referenceRhodesRender(ref,expected.data(),256);
+   for(int i=0;i<512;i++){double delta=scratch[i]-expected[i];maximum=std::max(maximum,std::abs(delta));totalError+=delta*delta;++samples;}
+  }
+  referenceRhodesDelete(ref);
+ }
+ std::cout<<"Rhodes native chain vs desktop logic: presets=7 panel_variants=2 max_abs="<<maximum<<" rms_error="<<std::sqrt(totalError/samples)<<" samples="<<samples<<"\n";
+ assert(maximum<2e-6);
+ layerPan[0]=smoothedLayerPan[0]=0;layerCutoff[0]=100;layerReverbSend[0]=layerChorusMix[0]=layerCompressorMix[0]=0;eqLow[0]=eqMid[0]=eqHigh[0]=0;silence();
+}
+static void nativeB3Midi(){
+ silence();Java_com_classickeys_classicplayer_PolySynthEngine_nativeActivateHammond(nullptr,nullptr,0);layerGains[0]=smoothedLayerGains[0]=.8f;layerSustainEnabled[0]=true;
+ layerModulationEnabled[0]=true;applyControl(1,127,0);assert(hammondLayers[0].leslie==2);applyControl(1,0,0);assert(hammondLayers[0].leslie==1);
+ applyControl(64,127,0);applyNoteOn(60,100,0);applyNoteOff(60,0);forbidAllocation=true;assert(renderEnergy(4096)>1000);assert(b3Layers[0]->active());applyControl(64,0,0);renderEnergy(1024);assert(!b3Layers[0]->active());
+ applyNoteOn(67,100,0);renderEnergy(256);sendAllNotesOff();assert(!b3Layers[0]->active());forbidAllocation=false;silence();
+}
+static void benchmark(){
+ for(bool organ:{false,true}){
+  silence();if(organ)Java_com_classickeys_classicplayer_PolySynthEngine_nativeActivateHammond(nullptr,nullptr,0);else{++loadRequests[0];assert(Java_com_classickeys_classicplayer_PolySynthEngine_nativeActivateElectricPiano(nullptr,nullptr,0,loadRequests[0]));}
+  layerGains[0]=smoothedLayerGains[0]=.8f;layerReverbSend[0]=.25f;
+  for(int note=48;note<60;note++)applyNoteOn(note,100,0);
+  std::array<int16_t,512> pcm{};auto start=std::chrono::steady_clock::now();forbidAllocation=true;
+  for(int block=0;block<862;block++)assert(renderClassicPlayerPcm(pcm.data(),256,false));
+  forbidAllocation=false;double wall=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+  std::cout<<(organ?"B3":"Rhodes")<<" native mixer 12 notes: render_seconds="<<wall<<" audio_seconds="<<862.*256/44100<<" realtime_ratio="<<wall/(862.*256/44100)<<"\n";
+ }layerReverbSend[0]=0;silence();
+}
+int main(){compareB3();compareRawRhodes();compareRhodes();nativeB3Midi();benchmark();organPresets();panelEffects();ceiling();pitchAndChannels();rhodes();masterTrim();std::cout<<"PASS: +6 dB final trim, peak ceiling, neutral bypass, release, Rhodes MIDI routing, channels, pedal, pitch, 64 voices, 49 panel parameters/effects, CC1 rate, reverb reload, Hammond trim, allocation-free audio\n";}

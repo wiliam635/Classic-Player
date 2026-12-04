@@ -1,6 +1,6 @@
 #pragma once
 // Minimal stand-in for the few juce_core types used by the Nord sample decoders (NordSampleDecoder,
-// NordLegacySampleDecoder). The Android app does not link JUCE; this keeps the decoders identical to
+// NordLegacySampleDecoder). These decoders do not link JUCE; this keeps them identical to
 // the desktop sources. Only what those files use is provided.
 #include <algorithm>
 #include <cstdint>

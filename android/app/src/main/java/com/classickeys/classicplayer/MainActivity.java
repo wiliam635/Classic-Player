@@ -1636,14 +1636,14 @@ public final class MainActivity extends Activity {
         closeDockedInspector();
         if(audioEngine!=null)audioEngine.beginLayerLoad(layer);if(pendingLibraryPath[layer]!=null)screen.setPresetName(layer,previousLibraryPreset[layer]);pendingLibraryPath[layer]=null;
         EditorUi.Panel panel=new EditorUi.Panel(this,"ADICIONAR MOTOR · LAYER "+(layer+1),"Escolha o motor sonoro desta camada.");
-        String[] names={"SOUNDFONT 2 (.sf2)","NORD PIANO (.npno)","DX7 SYSEX (.syx)","CLASSIC KEYS ANALOG","HAMMOND / LESLIE","DRUM PADS","PADS CONTÍNUOS","NORD SAMPLE (.nsmp)","CLASSIC RHODES"};
+        String[] names={"SOUNDFONT 2 (.sf2)","NORD PIANO (.npno)","DX7 SYSEX (.syx)","CLASSIC KEYS ANALOG","HAMMOND / LESLIE","DRUM PADS","NORD SAMPLE (.nsmp)","CLASSIC RHODES"};
         for(int i=0;i<names.length;i+=2){LinearLayout row=EditorUi.gridRow(panel.body);for(int j=i;j<Math.min(i+2,names.length);j++){final int which=j;Button b=EditorUi.button(this,names[which],()->{
             panel.dialog.dismiss();if(which==0)openSf2Picker(layer);else if(which==1)openNordEditor(layer);else if(which==2)openDx7Picker(layer);
             else if(which==3){activateAnalog(layer);openAnalogEditor(layer);}
             else if(which==4){activateHammond(layer);openHammondEditor(layer);}
-            else if(which==8)activateElectricPiano(layer);
-            else if(which==7)openNsmpEditor(layer);
-            else openPadEditor(layer,which==6);
+            else if(which==7)activateElectricPiano(layer);
+            else if(which==6)openNsmpEditor(layer);
+            else openPadEditor(layer,false); // continuous pads live in the PADS page
             });row.addView(b,new LinearLayout.LayoutParams(0,EditorUi.dp(this,44),1));}}
         EditorUi.addButton(panel.footer,"CANCELAR",panel.dialog::dismiss);panel.show();
     }
@@ -1961,6 +1961,9 @@ public final class MainActivity extends Activity {
         screen.applyLayerGains();
     }
 
+    private final InstrumentCanvas[] instrumentViews=new InstrumentCanvas[6],instrumentStrips=new InstrumentCanvas[6];
+    private final float[][] visibleEpValues=new float[6][];
+    private void refreshInstrument(int layer){if(layer<0||layer>=6)return;if(instrumentViews[layer]!=null)instrumentViews[layer].postInvalidate();if(instrumentStrips[layer]!=null)instrumentStrips[layer].postInvalidate();}
     private static final String[] EP_NAMES={"Clássico","Suitcase","Brilhante","Suave","Bark","Vari-Pan","Estúdio"};
     private static final float[][] EP_PRESETS={{.75f,0,.65f,0,.2173913f,0},{.78f,0,.55f,.08f,.26f,.25f},{.70f,0,.94f,.05f,.2173913f,0},{.82f,0,.30f,0,.13f,0},{.68f,0,.73f,.55f,.2173913f,0},{.75f,0,.63f,.10f,.3043478f,.8f},{.72f,0,.77f,.03f,.2173913f,0}};
 
@@ -1978,7 +1981,7 @@ public final class MainActivity extends Activity {
         preset=Math.floorMod(preset,7);SharedPreferences.Editor e=getSharedPreferences("layers",MODE_PRIVATE).edit().putInt("ep_preset_"+layer,preset);
         float[] values=new float[EP_COUNT];System.arraycopy(EP_PRESETS[preset],0,values,0,6);for(int k=6;k<EP_COUNT;k++)values[k]=EP_PANEL_DEFAULT[k-6];values[14]=1;if(values[5]>0){values[17]=values[5];values[5]=0;}
         for(int k=0;k<EP_COUNT;k++)e.putFloat("ep_control_"+layer+"_"+k,values[k]);e.apply();
-        audioEngine.setElectricPianoControls(layer,values);screen.setPresetName(layer,EP_NAMES[preset]);
+        audioEngine.setElectricPianoControls(layer,values);screen.setPresetName(layer,EP_NAMES[preset]);if(visibleEpValues[layer]!=null)System.arraycopy(values,0,visibleEpValues[layer],0,EP_COUNT);refreshInstrument(layer);
     }
     private void activateElectricPiano(int layer){
         final int request=audioEngine.beginLayerLoad(layer);
@@ -1999,28 +2002,11 @@ public final class MainActivity extends Activity {
                 which->electricPianoPreset(layer,which),"TROCAR MOTOR",()->panicAndChooseLayerSource(layer));
     }
     private void buildElectricPianoControls(int layer,LinearLayout body){
-        EditorUi.knobScope="CAMADA "+(layer+1)+" · RHODES";
-        final float[] values=electricPianoControls(layer);
-        LinearLayout cabinet=EditorUi.column(this);cabinet.setBackground(EditorUi.background(0xff703d1c));
-        int pad=EditorUi.dp(this,8);cabinet.setPadding(pad,pad,pad,pad);body.addView(cabinet);
-        cabinet.addView(new EditorUi.RhodesArt(this),new LinearLayout.LayoutParams(-1,EditorUi.dp(this,110)));
-        LinearLayout face=EditorUi.knobRow(cabinet);
-        addRhodesControl(layer,face,10,values);addRhodesControl(layer,face,0,values);
-        LinearLayout navigation=EditorUi.gridRow(cabinet),content=EditorUi.column(this);cabinet.addView(content);
-        final Button[] pages=new Button[3];String[] titles={"EFFECTS","DETAILS","LEGADO"};
-        java.util.function.IntConsumer show=page->{
-            content.removeAllViews();
-            for(int i=0;i<pages.length;i++)pages[i].setBackground(EditorUi.background(i==page?EditorUi.ACCENT:EditorUi.SURFACE));
-            String[] sections=page==0?new String[]{"EQ / DRIVE","CHORUS","PHASER","VARI-PAN","COMP","DELAY"}:page==1?new String[]{"MODEL","SOUND / TOUCH","AMP / MIC"}:new String[]{"CONTROLES LEGADOS"};
-            int[][] groups=page==0?new int[][]{{9,11,12,13,8,7},{24,25,26,27,28,29},{30,31,32,33,34,35},{14,15,16,17,18,19},{20,22,23,21},{36,41,37,38,39,40}}:page==1?new int[][]{{54,44,45,46,47,43,50,42},{2,3,1,48,49},{52,53,6,51}}:new int[][]{{4,5}};
-            for(int section=0;section<sections.length;section++){
-                LinearLayout holder=new LinearLayout(this);content.addView(holder);
-                LinearLayout box=desktopBox(sections[section],holder),row=null;
-                for(int i=0;i<groups[section].length;i++){if(i%3==0)row=EditorUi.knobRow(box);addRhodesControl(layer,row,groups[section][i],values);}
-            }
-        };
-        for(int i=0;i<pages.length;i++){final int page=i;EditorUi.addButton(navigation,titles[i],()->show.accept(page));pages[i]=(Button)navigation.getChildAt(i);}
-        show.accept(0);
+        InstrumentCanvas.Value[] bindings=new InstrumentCanvas.Value[EP_COUNT];
+        final float[] values=electricPianoControls(layer);visibleEpValues[layer]=values;
+        for(int k=0;k<EP_COUNT;k++){final int id=k;bindings[k]=new InstrumentCanvas.Value(){public float get(){return values[id];}public void set(float v){values[id]=v;saveRhodesControl(layer,id,v);}};}
+        InstrumentCanvas.Rhodes view=new InstrumentCanvas.Rhodes(this,bindings,EP_PANEL_MIN,EP_PANEL_MAX,EP_PANEL_STEP,EP_NAMES,getSharedPreferences("layers",MODE_PRIVATE).getInt("ep_preset_"+layer,0),which->{electricPianoPreset(layer,which);float[] next=electricPianoControls(layer);System.arraycopy(next,0,values,0,EP_COUNT);});
+        instrumentViews[layer]=view;body.addView(view,new LinearLayout.LayoutParams(-1,-2));
     }
     private void addRhodesControl(int layer,LinearLayout row,int k,float[] values){
         String[] legacy={"VOLUME","RELEASE","TIMBRE","BARK","RATE","DEPTH"};
@@ -2264,6 +2250,7 @@ public final class MainActivity extends Activity {
                          .putInt(p+"hammondLeslie",screen.hammondLeslie[layer]).putInt(p+"hammondPercussion",screen.hammondPercussion[layer]);
                         for(int bar=0;bar<9;bar++)e.putInt(p+"hammondBar"+bar,screen.hammondBars[layer][bar]);
                         for(int control=0;control<4;control++)e.putFloat(p+"hammondExtra"+control,screen.hammondExtras[layer][control]);e.putInt(p+"hammondVibrato",screen.hammondVibrato[layer]).putInt(p+"hammondVibratoType",screen.hammondVibratoType[layer]).putBoolean(p+"hammondPercSoft",screen.hammondPercSoft[layer]).putBoolean(p+"hammondPercSlow",screen.hammondPercSlow[layer]).putFloat(p+"hammondBalance",screen.hammondBalance[layer]);
+                        for(int a=0;a<18;a++)e.putFloat(p+"b3Extra"+a,b3Advanced(layer)[a]);
                         for(int control=0;control<19;control++)e.putFloat(p+"analogControl"+control,screen.analogControls[layer][control]);
                         e.putFloat(p+"analogOsc1Tune",screen.analogOsc1Tune[layer]);
                         for(int osc=0;osc<3;osc++)e.putInt(p+"analogWave"+osc,screen.analogWaves[layer][osc]).putBoolean(p+"analogEnabled"+osc,screen.analogOscillatorEnabled[layer][osc]);
@@ -2337,6 +2324,7 @@ public final class MainActivity extends Activity {
             .putFloat("control_cutoff_"+layer,live.getFloat(p+"cutoff",100)).putFloat("control_reverb_"+layer,live.getFloat(p+"reverbSend",0)).putFloat("control_comp_"+layer,version>=13?live.getFloat(p+"compMix",0):0f).putFloat("control_chorus_"+layer,live.getFloat(p+"chorus",0)).putFloat("reverb_size_"+layer,live.getFloat(p+"reverbSize",55)).putFloat("reverb_damping_"+layer,live.getFloat(p+"reverbDamping",45)).putFloat("reverb_width_"+layer,live.getFloat(p+"reverbWidth",100))
             .putInt("route_channel_"+layer,live.getInt(p+"routeChannel",-1)).putInt("route_octave_"+layer,live.getInt(p+"routeOctave",0)).remove("route_low_"+layer).remove("route_high_"+layer).putInt("route_velocity_"+layer,live.getInt(p+"routeVelocity",0)).putInt("route_mode_"+layer,live.getInt(p+"routeMode",0)).putBoolean("route_sustain_"+layer,live.getBoolean(p+"routeSustain",true))
             .putInt("hammond_leslie_"+layer,live.getInt(p+"hammondLeslie",1)).putInt("hammond_percussion_"+layer,live.getInt(p+"hammondPercussion",0)).putInt("hammond_vibrato_"+layer,live.getInt(p+"hammondVibrato",0)).putInt("hammond_vibrato_type_"+layer,live.getInt(p+"hammondVibratoType",0)).putBoolean("hammond_perc_soft_"+layer,live.getBoolean(p+"hammondPercSoft",false)).putBoolean("hammond_perc_slow_"+layer,live.getBoolean(p+"hammondPercSlow",false)).putFloat("hammond_balance_"+layer,live.getFloat(p+"hammondBalance",.5f));
+            for(int a=0;a<18;a++)e.putFloat("b3_extra_"+layer+"_"+a,live.getFloat(p+"b3Extra"+a,a==4?1-live.getFloat(p+"hammondBalance",.5f):B3_EXTRA_DEFAULT[a]));
             e.putInt("ep_preset_"+layer,live.getInt(p+"epPreset",0));for(int k=0;k<EP_COUNT;k++)e.putFloat("ep_control_"+layer+"_"+k,live.getFloat(p+"epControl"+k,k<6?EP_PRESETS[0][k]:EP_PANEL_DEFAULT[k-6]));
             for(int bar=0;bar<9;bar++)e.putInt("hammond_bar_"+layer+"_"+bar,live.getInt(p+"hammondBar"+bar,6));
             for(int control=0;control<4;control++)e.putFloat(new String[]{"hammond_click_","hammond_leakage_","hammond_drive_","hammond_level_"}[control]+layer,live.getFloat(p+"hammondExtra"+control,new float[]{.15f,.12f,.12f,.8f}[control]));
@@ -2833,7 +2821,24 @@ public final class MainActivity extends Activity {
     }
     private void renderLayerEditorPage(final int layer,EditorUi.Panel panel,int page,String[] items,int selected,
                                        PresetSelection selection,String secondaryLabel,Runnable secondaryAction){
-        LinearLayout body=panel.body;body.removeAllViews();java.util.Arrays.fill(layerMidiKnobs[layer],null);String engine=screen.engineName(layer);boolean analog=engine.equals("ANALOG");int controlsPage=analog?2:1,effectsPage=analog?3:2,midiPage=analog?4:3;SharedPreferences prefs=getSharedPreferences("layers",MODE_PRIVATE);
+        LinearLayout body=panel.body;body.removeAllViews();panel.scroll.setVerticalScrollBarEnabled(true);java.util.Arrays.fill(layerMidiKnobs[layer],null);String engine=screen.engineName(layer);boolean analog=engine.equals("ANALOG");int controlsPage=analog?2:1,effectsPage=analog?3:2,midiPage=analog?4:3;SharedPreferences prefs=getSharedPreferences("layers",MODE_PRIVATE);
+        if(page==0&&("RHODES".equals(engine)||"HAMMOND".equals(engine))){
+            if("RHODES".equals(engine))buildElectricPianoControls(layer,body);
+            else buildHammondControls(layer,body,items,selected,ix->{selection.apply(ix);renderLayerEditorPage(layer,panel,0,items,ix,selection,secondaryLabel,secondaryAction);});
+            panel.scroll.setVerticalScrollBarEnabled(false);panel.scroll.scrollTo(0,0);
+            View instrument=body.getChildAt(0);
+            LinearLayout presets=EditorUi.gridRow(body);EditorUi.addButton(presets,"EXPORTAR PRESET",()->exportLayerPreset(layer));EditorUi.addButton(presets,"IMPORTAR PRESET",()->importLayerPreset(layer));
+            buildInstrumentLayerStrip(layer,body,"HAMMOND".equals(engine));
+            panel.scroll.addOnLayoutChangeListener(new View.OnLayoutChangeListener(){public void onLayoutChange(View v,int left,int top,int right,int bottom,int ol,int ot,int oright,int ob){
+                if(instrument.getParent()!=body){v.removeOnLayoutChangeListener(this);return;}
+                int available=bottom-top;if(available<=0)return;
+                int natural=Math.round((right-left)*("RHODES".equals(engine)?420f/1036:330f/1140));
+                int reserved=presets.getMeasuredHeight()+body.getChildAt(2).getMeasuredHeight()+body.getPaddingTop()+body.getPaddingBottom();
+                int h=Math.max(1,Math.min(natural,available-reserved));
+                if(instrument.getLayoutParams().height!=h){instrument.getLayoutParams().height=h;instrument.requestLayout();}
+            }});
+            return;
+        }
         if(page==0){
             if(analog&&panel.docked){buildMinimoogPanel(layer,panel,body,items,selected,selection);return;}
             final boolean plate=panel.docked&&("SF2".equals(engine)||"NPNO".equals(engine));
@@ -3239,70 +3244,31 @@ public final class MainActivity extends Activity {
         TextView text=EditorUi.label(this,caption,8);text.setTextColor(EditorUi.MUTED);cell.addView(text,new LinearLayout.LayoutParams(-1,EditorUi.dp(this,14)));
         LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,-2,1);cp.setMargins(EditorUi.dp(this,2),0,EditorUi.dp(this,2),0);parent.addView(cell,cp);
     }
+    private static final float[] B3_EXTRA_DEFAULT={1,0,.5f,.5f,.5f,.3f,0,.5f,.5f,.3f,.5f,.5f,.5f,.5f,.5f,.5f,.5f,0};
+    private float[] b3Advanced(int layer){float[] v=B3_EXTRA_DEFAULT.clone();SharedPreferences p=getSharedPreferences("layers",MODE_PRIVATE);for(int i=0;i<v.length;i++)v[i]=p.getFloat("b3_extra_"+layer+"_"+i,i==4?1-screen.hammondBalance[layer]:v[i]);return v;}
     private void buildHammondControls(int layer,LinearLayout body){buildHammondControls(layer,body,null,0,null);}
     private void buildHammondControls(int layer,LinearLayout body,String[] presetItems,int presetSelected,PresetSelection presetSelection){
-        final int l=layer;
-        final LinearLayout realBody=body;
-        if(presetItems!=null){
-            // Desktop walnut cabinet: MAIN / OPTIONS tabs on the left, preset menu on the right.
-            LinearLayout cabinet=EditorUi.column(this);cabinet.setBackground(EditorUi.background(0xff7a4420));int cp=EditorUi.dp(this,6);cabinet.setPadding(cp,cp,cp,cp);
-            LinearLayout.LayoutParams cl=new LinearLayout.LayoutParams(-1,-2);cl.setMargins(EditorUi.dp(this,3),EditorUi.dp(this,8),EditorUi.dp(this,3),EditorUi.dp(this,4));realBody.addView(cabinet,cl);
-            body=cabinet;
-        }
-        // Page switcher, like the desktop MAIN / OPTIONS tabs.
-        final LinearLayout main=EditorUi.column(this),options=EditorUi.column(this);
-        final Button[] tabs=new Button[2];String[] tabNames={"MAIN","OPTIONS"};
-        LinearLayout tabRow=presetItems!=null?new LinearLayout(this):EditorUi.gridRow(body);
-        if(presetItems!=null){tabRow.setGravity(Gravity.CENTER_VERTICAL);body.addView(tabRow,new LinearLayout.LayoutParams(-1,EditorUi.dp(this,40)));}
-        for(int i=0;i<2;i++){tabs[i]=EditorUi.button(this,tabNames[i],()->{});tabs[i].setMinHeight(EditorUi.dp(this,36));tabs[i].setMinimumHeight(EditorUi.dp(this,36));LinearLayout.LayoutParams tp=presetItems!=null?new LinearLayout.LayoutParams(EditorUi.dp(this,96),EditorUi.dp(this,34)):new LinearLayout.LayoutParams(0,EditorUi.dp(this,36),1);tp.setMargins(1,0,1,2);tabRow.addView(tabs[i],tp);}
-        if(presetItems!=null){View spacer=new View(this);tabRow.addView(spacer,new LinearLayout.LayoutParams(0,1,1));LinearLayout ph=new LinearLayout(this);tabRow.addView(ph,new LinearLayout.LayoutParams(EditorUi.dp(this,300),-2));EditorUi.selectorCell(ph,"",presetItems,presetSelected,i->presetSelection.apply(i));}
-        final java.util.function.IntConsumer select=page->{
-            main.setVisibility(page==0?View.VISIBLE:View.GONE);options.setVisibility(page==1?View.VISIBLE:View.GONE);
-            for(int j=0;j<2;j++){tabs[j].setBackground(EditorUi.background(j==page?EditorUi.TEXT:EditorUi.SURFACE));tabs[j].setTextColor(j==page?EditorUi.BACKGROUND:EditorUi.TEXT);}
-        };
-        tabs[0].setOnClickListener(v->select.accept(0));tabs[1].setOnClickListener(v->select.accept(1));
-        body.addView(main,new LinearLayout.LayoutParams(-1,-2));body.addView(options,new LinearLayout.LayoutParams(-1,-2));
+        InstrumentCanvas.Value[] bindings=new InstrumentCanvas.Value[38];
+        for(int k=0;k<38;k++){final int id=k;bindings[k]=new InstrumentCanvas.Value(){
+            public float get(){if(id>=20)return b3Advanced(layer)[id-20];if(id<9)return Math.max(0,screen.hammondBars[layer][id]);switch(id){case 9:return screen.hammondLeslie[layer];case 10:return screen.hammondVibrato[layer];case 11:return screen.hammondPercussion[layer]>0?1:0;case 12:return screen.hammondPercSoft[layer]?1:0;case 13:return screen.hammondPercSlow[layer]?1:0;case 14:return screen.hammondPercHarmonic[layer]==2?1:0;case 15:return screen.hammondExtras[layer][1];case 16:return screen.hammondExtras[layer][0];case 17:return screen.hammondExtras[layer][2];case 18:return screen.hammondExtras[layer][3];default:return screen.hammondBalance[layer];}}
+            public void set(float v){if(id>=20){getSharedPreferences("layers",MODE_PRIVATE).edit().putFloat("b3_extra_"+layer+"_"+(id-20),v).apply();audioEngine.setHammondAdvanced(layer,b3Advanced(layer));return;}if(id<9){screen.setHammondBar(layer,id,Math.round(v));return;}switch(id){case 9:screen.setHammondOption(layer,true,Math.round(v));break;case 10:screen.setHammondVibrato(layer,v>0,Math.max(0,Math.round(v)-1));break;case 11:screen.setHammondPercussionOn(layer,v>.5f,screen.hammondPercHarmonic[layer]);break;case 12:screen.setHammondPercussionVoicing(layer,v>.5f,screen.hammondPercSlow[layer]);break;case 13:screen.setHammondPercussionVoicing(layer,screen.hammondPercSoft[layer],v>.5f);break;case 14:screen.setHammondPercussionOn(layer,screen.hammondPercussion[layer]>0,v>.5f?2:1);break;case 15:screen.setHammondExtra(layer,1,v);break;case 16:screen.setHammondExtra(layer,0,v);break;case 17:screen.setHammondExtra(layer,2,v);break;case 18:screen.setHammondExtra(layer,3,v);break;default:screen.setHammondBalance(layer,v);}}
+        };}
+        InstrumentCanvas.Hammond view=new InstrumentCanvas.Hammond(this,bindings,presetItems!=null&&presetSelected>=0&&presetSelected<presetItems.length?presetItems[presetSelected]:"Personalizado",()->{if(presetItems!=null)new AlertDialog.Builder(this).setTitle("PRESET").setSingleChoiceItems(presetItems,presetSelected,(dialog,which)->{dialog.dismiss();presetSelection.apply(which);}).show();});instrumentViews[layer]=view;body.addView(view,new LinearLayout.LayoutParams(-1,-2));
+    }
 
-        // MAIN: drawbars plus vibrato / drive / Leslie / percussion.
-        final EffectGraphs.Drawbars bars=new EffectGraphs.Drawbars(this);bars.set(screen.hammondBars[l]);
-        bars.listener=(bar,value)->screen.setHammondBar(l,bar,value);
-        main.addView(bars,new LinearLayout.LayoutParams(-1,EditorUi.dp(this,EditorUi.compact?230:210)));
-        final boolean wide=EditorUi.compact;
-        LinearLayout rowA=new LinearLayout(this);LinearLayout rowB=wide?rowA:new LinearLayout(this);
-        main.addView(rowA,new LinearLayout.LayoutParams(-1,-2));if(!wide)main.addView(rowB,new LinearLayout.LayoutParams(-1,-2));
-        // Vibrato / chorus: ON-OFF rocker plus V1..C3 selector.
-        LinearLayout vib=organSection(rowA,"VIBRATO / CHORUS",wide?2.4f:1.6f);
-        LinearLayout vibRow=new LinearLayout(this);vib.addView(vibRow,new LinearLayout.LayoutParams(-1,-2));
-        final int[] vibType={screen.hammondVibratoType[l]};
-        final boolean[] vibOn={screen.hammondVibrato[l]>0};
-        organRocker(vibRow,"ON / OFF","ON","OFF",vibOn[0],on->{vibOn[0]=on;screen.setHammondVibrato(l,on,vibType[0]);});
-        LinearLayout vibSelect=new LinearLayout(this);segmented(vibSelect,"TYPE",new String[]{"V1","V2","V3","C1","C2","C3"},vibType[0],i->{vibType[0]=i;screen.setHammondVibrato(l,vibOn[0],i);});
-        LinearLayout.LayoutParams vsp=new LinearLayout.LayoutParams(0,-2,3);vibRow.addView(vibSelect,vsp);
-        // Drive.
-        LinearLayout driveBox=organSection(rowA,"DRIVE",1f);
-        LinearLayout driveRow=EditorUi.knobRow(driveBox);EditorUi.knob(driveRow,"DRIVE",screen.hammondExtras[l][2]*100,0,100," %",v->screen.setHammondExtra(l,2,v/100f));
-        // Leslie.
-        LinearLayout leslieBox=organSection(rowB,"LESLIE",1.2f);
-        LinearLayout leslieRow=new LinearLayout(this);leslieBox.addView(leslieRow,new LinearLayout.LayoutParams(-1,-2));
-        segmented(leslieRow,"ROTOR",new String[]{"STOP","SLOW","FAST"},screen.hammondLeslie[l],i->screen.setHammondOption(l,true,i));
-        // Percussion: four rockers.
-        LinearLayout percBox=organSection(rowB,"PERCUSSION",wide?2.6f:2f);
-        LinearLayout percRow=new LinearLayout(this);percBox.addView(percRow,new LinearLayout.LayoutParams(-1,-2));
-        final boolean[] percOn={screen.hammondPercussion[l]>0};final int[] harmonic={screen.hammondPercHarmonic[l]==1?1:2};
-        organRocker(percRow,"ON / OFF","ON","OFF",percOn[0],on->{percOn[0]=on;screen.setHammondPercussionOn(l,on,harmonic[0]);});
-        organRocker(percRow,"VOLUME","SOFT","NORM",screen.hammondPercSoft[l],soft->screen.setHammondPercussionVoicing(l,soft,screen.hammondPercSlow[l]));
-        organRocker(percRow,"DECAY","FAST","SLOW",!screen.hammondPercSlow[l],fast->screen.setHammondPercussionVoicing(l,screen.hammondPercSoft[l],!fast));
-        organRocker(percRow,"HARMONIC","3RD","2ND",harmonic[0]==2,third->{harmonic[0]=third?2:1;if(percOn[0])screen.setHammondPercussionOn(l,true,harmonic[0]);else screen.hammondPercHarmonic[l]=harmonic[0];});
-
-        // OPTIONS: level, key click, leakage and the Leslie horn/drum balance.
-        LinearLayout optionRow=new LinearLayout(this);options.addView(optionRow,new LinearLayout.LayoutParams(-1,-2));
-        LinearLayout levelBox=organSection(optionRow,"OUTPUT",1f);
-        LinearLayout levelKnobs=EditorUi.knobRow(levelBox);EditorUi.knob(levelKnobs,"LEVEL",screen.hammondExtras[l][3]*100,0,100," %",v->screen.setHammondExtra(l,3,v/100f));
-        LinearLayout toneBox=organSection(optionRow,"TONEWHEEL",2f);
-        LinearLayout toneKnobs=EditorUi.knobRow(toneBox);EditorUi.knob(toneKnobs,"KEY CLICK",screen.hammondExtras[l][0]*100,0,100," %",v->screen.setHammondExtra(l,0,v/100f));EditorUi.knob(toneKnobs,"LEAKAGE",screen.hammondExtras[l][1]*100,0,100," %",v->screen.setHammondExtra(l,1,v/100f));
-        LinearLayout balanceBox=organSection(optionRow,"LESLIE",1f);
-        LinearLayout balanceKnobs=EditorUi.knobRow(balanceBox);EditorUi.knob(balanceKnobs,"HORN / DRUM",screen.hammondBalance[l]*100,0,100," %",v->screen.setHammondBalance(l,v/100f));
-        select.accept(0);
+    private static float desktopAttackControl(float seconds){return seconds<=.05f?seconds*1000:50+50*(float)(Math.log(seconds/.05)/Math.log(40));}
+    private static float desktopReleaseControl(float seconds){return seconds<=.005f?0:seconds<=.5f?seconds*100:50+50*(float)(Math.log(seconds/.5)/Math.log(20));}
+    private static float desktopAttackSeconds(float control){return control<=50?control*.001f:.05f*(float)Math.pow(40,(control-50)/50);}
+    private static float desktopReleaseSeconds(float control){return control==0?0:control<=50?Math.max(.005f,control*.01f):.5f*(float)Math.pow(20,(control-50)/50);}
+    private void buildInstrumentLayerStrip(int l,LinearLayout body,boolean organ){
+        InstrumentCanvas strip=new InstrumentCanvas(this,1140,80){
+            void layoutControls(){String[] names=organ?new String[]{"VOLUME","ATTACK","RELEASE","CUTOFF","REVERB","COMP","GAIN MOTOR dB"}:new String[]{"VOLUME","RELEASE","CUTOFF","REVERB","COMP","GAIN MOTOR dB"};
+                for(int i=0;i<names.length;i++){final String name=names[i];knob(i*1140f/names.length,0,1140f/names.length,80,name,name.equals("GAIN MOTOR dB")?-18:0,name.equals("GAIN MOTOR dB")?18:100,0,new Value(){
+                    public float get(){switch(name){case "VOLUME":return screen.layerVolumes[l]*100;case "ATTACK":return desktopAttackControl(screen.layerAttack[l]);case "RELEASE":return desktopReleaseControl(screen.layerRelease[l]);case "CUTOFF":return screen.layerCutoff[l];case "REVERB":return screen.layerReverb[l]*100;case "COMP":return screen.layerCompMix[l]*100;default:return screen.layerPreGainDb[l];}}
+                    public void set(float v){switch(name){case "VOLUME":screen.setLearnedVolume(l,v/100);break;case "ATTACK":screen.setLayerEnvelope(l,desktopAttackSeconds(v),screen.layerRelease[l]);break;case "RELEASE":screen.setLayerEnvelope(l,screen.layerAttack[l],desktopReleaseSeconds(v));break;case "CUTOFF":screen.setLayerTone(l,v,screen.layerReverb[l],screen.layerCompMix[l],screen.layerChorus[l]);break;case "REVERB":screen.setLayerTone(l,screen.layerCutoff[l],v/100,screen.layerCompMix[l],screen.layerChorus[l]);break;case "COMP":screen.setLayerTone(l,screen.layerCutoff[l],screen.layerReverb[l],v/100,screen.layerChorus[l]);break;default:screen.setLayerPreGain(l,v);}}
+                });}}
+            void face(android.graphics.Canvas c){box(c,0,0,1140,80,0xff14191c,10);}
+        };strip.amberKnobs=true;instrumentStrips[l]=strip;body.addView(strip,new LinearLayout.LayoutParams(-1,-2));
     }
 
     private void buildAnalogOscillatorControls(int layer,LinearLayout body){
@@ -3498,7 +3464,7 @@ public final class MainActivity extends Activity {
             json.put("eqLow",screen.eqLow[layer]).put("eqMid",screen.eqMid[layer]).put("eqHigh",screen.eqHigh[layer]).put("eqLowFreq",screen.eqLowFreq[layer]).put("eqMidFreq",screen.eqMidFreq[layer]).put("eqHighFreq",screen.eqHighFreq[layer]).put("eqLowQ",screen.eqLowQ[layer]).put("eqMidQ",screen.eqMidQ[layer]).put("eqHighQ",screen.eqHighQ[layer]).put("eqHighPass",screen.eqHighPass[layer]).put("eqLowPass",screen.eqLowPass[layer]);
             json.put("compThreshold",screen.compressorThreshold[layer]).put("compRatio",screen.compressorRatio[layer]).put("compAttack",screen.compressorAttackMs[layer]).put("compRelease",screen.compressorReleaseMs[layer]).put("compMakeup",screen.compressorMakeupDb[layer]).put("reverbSize",screen.reverbSize[layer]).put("reverbDamping",screen.reverbDamping[layer]).put("reverbWidth",screen.reverbWidth[layer]);
             json.put("routeChannel",screen.routeChannel[layer]).put("routeOctave",screen.routeOctave[layer]).put("routeVelocity",screen.routeVelocity[layer]).put("routeMode",screen.routeMode[layer]).put("routeSustain",screen.routeSustain[layer]);
-            json.put("hammondLeslie",screen.hammondLeslie[layer]).put("hammondPercussion",screen.hammondPercussion[layer]);for(int i=0;i<9;i++)json.put("hammondBar"+i,screen.hammondBars[layer][i]);for(int i=0;i<4;i++)json.put("hammondExtra"+i,screen.hammondExtras[layer][i]);json.put("hammondVibrato",screen.hammondVibrato[layer]).put("hammondVibratoType",screen.hammondVibratoType[layer]).put("hammondPercSoft",screen.hammondPercSoft[layer]).put("hammondPercSlow",screen.hammondPercSlow[layer]).put("hammondBalance",(double)screen.hammondBalance[layer]);
+            json.put("hammondLeslie",screen.hammondLeslie[layer]).put("hammondPercussion",screen.hammondPercussion[layer]);for(int i=0;i<9;i++)json.put("hammondBar"+i,screen.hammondBars[layer][i]);for(int i=0;i<4;i++)json.put("hammondExtra"+i,screen.hammondExtras[layer][i]);json.put("hammondVibrato",screen.hammondVibrato[layer]).put("hammondVibratoType",screen.hammondVibratoType[layer]).put("hammondPercSoft",screen.hammondPercSoft[layer]).put("hammondPercSlow",screen.hammondPercSlow[layer]).put("hammondBalance",(double)screen.hammondBalance[layer]);for(int a=0;a<18;a++)json.put("b3Extra"+a,b3Advanced(layer)[a]);
             json.put("analogPink",screen.analogPinkNoise[layer]).put("analogMono",screen.analogMonophonic[layer]).put("analogOsc1Tune",screen.analogOsc1Tune[layer]);for(int i=0;i<19;i++)json.put("analogControl"+i,screen.analogControls[layer][i]);for(int i=0;i<3;i++)json.put("analogWave"+i,screen.analogWaves[layer][i]).put("analogEnabled"+i,screen.analogOscillatorEnabled[layer][i]);
             JSONObject learn=new JSONObject();SharedPreferences cc=getSharedPreferences("midi_learn",MODE_PRIVATE);for(int i=0;i<7;i++){String key=layerLearnKey(layer,i);learn.put("cc"+i,cc.getInt(key,-1)).put("channel"+i,cc.getInt(key+"_channel",-1));}json.put("midiLearn",learn);
             pendingLayerPresetJson=json.toString(2);pendingLayerPresetLayer=layer;Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE,"Classic Player Layer "+(layer+1)+".json");startActivityForResult(intent,722);
@@ -3551,7 +3517,7 @@ public final class MainActivity extends Activity {
         screen.setLearnedVolume(layer,(float)json.optDouble("volume",screen.layerVolumes[layer]));screen.setLayerPan(layer,(float)json.optDouble("pan",screen.layerPan[layer]));
         screen.setLayerRouting(layer,json.optInt("routeChannel",screen.routeChannel[layer]),json.optInt("routeOctave",screen.routeOctave[layer]),json.optInt("routeVelocity",screen.routeVelocity[layer]),json.optBoolean("routeSustain",screen.routeSustain[layer]),json.optInt("routeMode",screen.routeMode[layer]));
         boolean requestedMute=json.optBoolean("mute",false);screen.solo[layer]=json.optBoolean("solo",false);prefs.edit().putBoolean("solo_"+layer,screen.solo[layer]).apply();
-        if(engine.equals("HAMMOND")){screen.hammondLeslie[layer]=json.optInt("hammondLeslie",screen.hammondLeslie[layer]);screen.hammondPercussion[layer]=json.optInt("hammondPercussion",screen.hammondPercussion[layer]);for(int i=0;i<9;i++)screen.hammondBars[layer][i]=json.optInt("hammondBar"+i,screen.hammondBars[layer][i]);for(int i=0;i<4;i++)screen.hammondExtras[layer][i]=(float)json.optDouble("hammondExtra"+i,screen.hammondExtras[layer][i]);screen.hammondVibrato[layer]=json.optInt("hammondVibrato",0);screen.hammondVibratoType[layer]=json.optInt("hammondVibratoType",0);screen.hammondPercSoft[layer]=json.optBoolean("hammondPercSoft",false);screen.hammondPercSlow[layer]=json.optBoolean("hammondPercSlow",false);screen.hammondBalance[layer]=(float)json.optDouble("hammondBalance",.5);screen.persistHammond(layer);screen.applyHammond(layer,true);}
+        if(engine.equals("HAMMOND")){screen.hammondLeslie[layer]=json.optInt("hammondLeslie",screen.hammondLeslie[layer]);screen.hammondPercussion[layer]=json.optInt("hammondPercussion",screen.hammondPercussion[layer]);for(int i=0;i<9;i++)screen.hammondBars[layer][i]=json.optInt("hammondBar"+i,screen.hammondBars[layer][i]);for(int i=0;i<4;i++)screen.hammondExtras[layer][i]=(float)json.optDouble("hammondExtra"+i,screen.hammondExtras[layer][i]);screen.hammondVibrato[layer]=json.optInt("hammondVibrato",0);screen.hammondVibratoType[layer]=json.optInt("hammondVibratoType",0);screen.hammondPercSoft[layer]=json.optBoolean("hammondPercSoft",false);screen.hammondPercSlow[layer]=json.optBoolean("hammondPercSlow",false);screen.hammondBalance[layer]=(float)json.optDouble("hammondBalance",.5);for(int a=0;a<18;a++)getSharedPreferences("layers",MODE_PRIVATE).edit().putFloat("b3_extra_"+layer+"_"+a,(float)json.optDouble("b3Extra"+a,a==4?1-screen.hammondBalance[layer]:B3_EXTRA_DEFAULT[a])).apply();screen.persistHammond(layer);screen.applyHammond(layer,true);}
         if(engine.equals("ANALOG")){screen.setAnalogOsc1Tune(layer,(float)json.optDouble("analogOsc1Tune",screen.analogOsc1Tune[layer]));for(int i=0;i<19;i++)screen.setAnalogControl(layer,i,(float)json.optDouble("analogControl"+i,screen.analogControls[layer][i]));for(int i=0;i<3;i++){screen.setAnalogWave(layer,i,json.optInt("analogWave"+i,screen.analogWaves[layer][i]));screen.setAnalogOption(layer,i,json.optBoolean("analogEnabled"+i,screen.analogOscillatorEnabled[layer][i]));}screen.setAnalogOption(layer,3,json.optBoolean("analogPink",screen.analogPinkNoise[layer]));screen.setAnalogOption(layer,4,json.optBoolean("analogMono",screen.analogMonophonic[layer]));}
         JSONObject learn=json.optJSONObject("midiLearn");if(learn!=null){SharedPreferences.Editor cc=getSharedPreferences("midi_learn",MODE_PRIVATE).edit();for(int i=0;i<7;i++){String key=layerLearnKey(layer,i);int value=learn.optInt("cc"+i,-1);if(value<0){cc.remove(key).remove(key+"_channel");}else{cc.putInt(key,value).putInt(key+"_channel",learn.optInt("channel"+i,-1));}cc.putBoolean(key+"_relative",false);}cc.apply();}
         setLayerMuted(layer,requestedMute);screen.applyLayerGains();screen.invalidate();
@@ -3726,7 +3692,7 @@ public final class MainActivity extends Activity {
         String engineName(int layer) { return layer >= 0 && layer < engineNames.length ? engineNames[layer] : "VAZIA"; }
         void setLiveName(int slot,String name){if(slot>=0&&slot<names.length){names[slot]=name;postInvalidate();}}
         void setLearnedVolume(int target,float value){if(target<6){layerVolumes[target]=value;getSharedPreferences("layers",MODE_PRIVATE).edit().putFloat("control_volume_"+target,value).apply();applyLayerGains();}else{masterVolume=value;getSharedPreferences("layers",MODE_PRIVATE).edit().putFloat("master_volume",value).apply();if(audioEngine!=null)audioEngine.setMaster(faderGain(value));if(padEngine!=null)padEngine.setMaster(faderGain(value));}postInvalidate();}
-        void setLayerEnvelope(int layer,float attack,float release){if(layer<0||layer>=6)return;if("SF2".equals(engineNames[layer])){attack=Math.max(0f,attack);release=Math.max(0f,release);}layerAttack[layer]=attack;layerRelease[layer]=release;getSharedPreferences("layers",MODE_PRIVATE).edit().putFloat("control_attack_"+layer,attack).putFloat("control_release_"+layer,release).apply();if(audioEngine!=null)audioEngine.setLayerEnvelope(layer,attack,release);}
+        void setLayerEnvelope(int layer,float attack,float release){if(layer<0||layer>=6)return;if("SF2".equals(engineNames[layer])){attack=Math.max(0f,attack);release=Math.max(0f,release);}layerAttack[layer]=attack;layerRelease[layer]=release;getSharedPreferences("layers",MODE_PRIVATE).edit().putFloat("control_attack_"+layer,attack).putFloat("control_release_"+layer,release).apply();if(audioEngine!=null)audioEngine.setLayerEnvelope(layer,attack,release);refreshInstrument(layer);}
         void resetSf2Processing(int layer){
             if(layer<0||layer>=6)return;
             setLayerEnvelope(layer,0f,0f);
@@ -3738,7 +3704,7 @@ public final class MainActivity extends Activity {
         void setLayerPan(int layer,float value){if(layer<0||layer>=6)return;layerPan[layer]=Math.max(-1,Math.min(1,value));getSharedPreferences("layers",MODE_PRIVATE).edit().putFloat("control_pan_"+layer,layerPan[layer]).apply();if(audioEngine!=null)audioEngine.setLayerPan(layer,layerPan[layer]);if(isPadEngine(layer)&&padEngine!=null)padEngine.setPan(layerPan[layer],engineNames[layer].startsWith("CONT"));}
         void setLayerEq(int layer,float low,float mid,float high,float lowFreq,float midFreq,float highFreq,float lowQValue,float midQValue,float highQValue,float highPassValue,float lowPassValue){if(layer<0||layer>=6)return;eqLow[layer]=low;eqMid[layer]=mid;eqHigh[layer]=high;eqLowFreq[layer]=lowFreq;eqMidFreq[layer]=midFreq;eqHighFreq[layer]=highFreq;eqLowQ[layer]=lowQValue;eqMidQ[layer]=midQValue;eqHighQ[layer]=highQValue;eqHighPass[layer]=highPassValue;eqLowPass[layer]=lowPassValue;SharedPreferences.Editor p=getSharedPreferences("layers",MODE_PRIVATE).edit();p.putFloat("eq_low_db_"+layer,low).putFloat("eq_mid_db_"+layer,mid).putFloat("eq_high_db_"+layer,high).putFloat("eq_low_freq_"+layer,lowFreq).putFloat("eq_mid_freq_"+layer,midFreq).putFloat("eq_high_freq_"+layer,highFreq).putFloat("eq_low_q_"+layer,lowQValue).putFloat("eq_mid_q_"+layer,midQValue).putFloat("eq_high_q_"+layer,highQValue).putFloat("eq_highpass_"+layer,highPassValue).putFloat("eq_lowpass_"+layer,lowPassValue).apply();if(audioEngine!=null)audioEngine.setLayerEq(layer,low,mid,high,lowFreq,midFreq,highFreq,lowQValue,midQValue,highQValue,highPassValue,lowPassValue);if(isPadEngine(layer)&&padEngine!=null)padEngine.setEq(low,mid,high,lowFreq,midFreq,highFreq,lowQValue,midQValue,highQValue,highPassValue,lowPassValue,engineNames[layer].startsWith("CONT"));}
         void setLayerCompressor(int layer,float threshold,float ratio,float attack,float release,float makeup){if(layer<0||layer>=6)return;compressorThreshold[layer]=threshold;compressorRatio[layer]=ratio;compressorAttackMs[layer]=attack;compressorReleaseMs[layer]=release;compressorMakeupDb[layer]=makeup;getSharedPreferences("layers",MODE_PRIVATE).edit().putFloat("comp_threshold_"+layer,threshold).putFloat("comp_ratio_"+layer,ratio).putFloat("comp_attack_"+layer,attack).putFloat("comp_release_"+layer,release).putFloat("comp_makeup_"+layer,makeup).apply();if(audioEngine!=null)audioEngine.setLayerCompressor(layer,threshold,ratio,attack,release,makeup);}
-        void setLayerTone(int layer,float cutoff,float reverb,float compMix,float chorus){if(layer<0||layer>=6)return;layerCutoff[layer]=cutoff;layerReverb[layer]=reverb;layerCompMix[layer]=compMix;layerChorus[layer]=chorus;getSharedPreferences("layers",MODE_PRIVATE).edit().putFloat("control_cutoff_"+layer,cutoff).putFloat("control_reverb_"+layer,reverb).putFloat("control_comp_"+layer,compMix).putFloat("control_chorus_"+layer,chorus).apply();if(audioEngine!=null)audioEngine.setLayerTone(layer,cutoff,reverb,compMix,chorus);}
+        void setLayerTone(int layer,float cutoff,float reverb,float compMix,float chorus){if(layer<0||layer>=6)return;layerCutoff[layer]=cutoff;layerReverb[layer]=reverb;layerCompMix[layer]=compMix;layerChorus[layer]=chorus;getSharedPreferences("layers",MODE_PRIVATE).edit().putFloat("control_cutoff_"+layer,cutoff).putFloat("control_reverb_"+layer,reverb).putFloat("control_comp_"+layer,compMix).putFloat("control_chorus_"+layer,chorus).apply();if(audioEngine!=null)audioEngine.setLayerTone(layer,cutoff,reverb,compMix,chorus);refreshInstrument(layer);}
         void setLayerReverb(int layer,float size,float damping,float width){if(layer<0||layer>=6)return;reverbSize[layer]=size;reverbDamping[layer]=damping;reverbWidth[layer]=width;getSharedPreferences("layers",MODE_PRIVATE).edit().putFloat("reverb_size_"+layer,size).putFloat("reverb_damping_"+layer,damping).putFloat("reverb_width_"+layer,width).apply();if(audioEngine!=null)audioEngine.setLayerReverb(layer,size,damping,width);}
         void setMasterEffects(float reverb,float chorus){masterReverb=reverb;masterChorus=chorus;getSharedPreferences("layers",MODE_PRIVATE).edit().putFloat("master_reverb",reverb).putFloat("master_chorus",chorus).apply();if(audioEngine!=null)audioEngine.setMasterEffects(reverb,chorus);postInvalidate();}
         void setLayerRouting(int layer,int channel,int octave,int velocity,boolean sustain){setLayerRouting(layer,channel,octave,velocity,sustain,layer>=0&&layer<6?routeMode[layer]:0);}
@@ -3756,17 +3722,22 @@ public final class MainActivity extends Activity {
         void setAnalogWave(int layer,int oscillator,int value){if(layer<0||layer>=6||oscillator<0||oscillator>=3)return;analogWaves[layer][oscillator]=value;getSharedPreferences("layers",MODE_PRIVATE).edit().putInt("analog_wave_"+layer+"_"+oscillator,value).apply();applyAnalog(layer);}
         void setAnalogOption(int layer,int option,boolean value){if(layer<0||layer>=6)return;SharedPreferences.Editor p=getSharedPreferences("layers",MODE_PRIVATE).edit();if(option<3){analogOscillatorEnabled[layer][option]=value;p.putBoolean("analog_enabled_"+layer+"_"+option,value);}else if(option==3){analogPinkNoise[layer]=value;p.putBoolean("analog_pink_"+layer,value);}else{analogMonophonic[layer]=value;p.putBoolean("analog_mono_"+layer,value);}p.apply();applyAnalog(layer);}
         private void applyAnalog(int layer){if(audioEngine!=null&&layer>=0&&layer<6){int[] flags=new int[8];for(int i=0;i<3;i++){flags[i]=analogWaves[layer][i];flags[i+3]=analogOscillatorEnabled[layer][i]?1:0;}flags[6]=analogPinkNoise[layer]?1:0;flags[7]=analogMonophonic[layer]?1:0;float[] controls=new float[24];System.arraycopy(analogControls[layer],0,controls,0,19);controls[19]=analogOsc1Tune[layer];System.arraycopy(analogExtra[layer],0,controls,20,4);audioEngine.setAnalogControls(layer,controls,flags);}}
-        void setHammondPresetDefaults(int layer,int preset){final int[][] bars={{8,8,7,6,8,5,4,3,2},{8,6,8,7,5,4,3,2,1},{8,8,8,8,6,5,4,3,2},{8,7,6,8,7,3,2,1,0},{8,8,8,8,8,8,8,8,8},{8,8,5,6,0,0,0,0,0},{8,8,8,8,8,8,4,0,0},{8,6,8,6,5,0,0,0,0},{8,6,8,7,6,4,3,2,1},{8,8,8,7,8,6,5,4,3},{8,8,8,0,0,0,0,0,0},{8,5,8,7,4,3,2,1,0},{8,4,7,6,4,2,1,0,0},{8,5,8,6,5,3,2,1,0},{8,8,8,0,0,0,0,0,0},{8,6,8,7,5,4,0,0,0},{8,3,7,5,3,2,1,0,0},{8,8,8,8,6,4,3,2,1},{8,4,6,7,5,4,3,2,1},{8,8,8,8,8,6,4,2,0},{8,8,6,0,0,0,0,0,0},{8,6,8,6,5,4,3,2,0},{8,5,8,7,6,4,3,2,1},{8,8,8,8,8,8,6,4,2},{8,8,8,8,7,5,3,1,0},{8,8,6,5,4,2,1,0,0},{8,4,7,6,4,3,2,1,0},{8,6,8,7,5,3,2,1,0},{8,8,8,7,6,4,3,2,1},{8,7,6,8,7,4,2,0,0},{8,5,7,6,4,3,1,0,0},{8,8,8,8,8,7,5,3,1},{8,0,8,0,0,0,0,0,0}};if(preset<0||preset>=bars.length)preset=0;for(int b=0;b<9;b++)hammondBars[layer][b]=bars[preset][b];hammondLeslie[layer]=preset==28?2:1;hammondPercussion[layer]=0;hammondExtras[layer][0]=Math.min(hammondExtras[layer][0],.1f);hammondPercHarmonic[layer]=2;hammondPercSoft[layer]=false;hammondPercSlow[layer]=false;persistHammond(layer);applyHammond(layer,true);}
+        void setHammondPresetDefaults(int layer,int preset){
+            preset=Math.max(0,Math.min(B3Factory.BARS.length-1,preset));System.arraycopy(B3Factory.BARS[preset],0,hammondBars[layer],0,9);float[] f=B3Factory.VALUES[preset];
+            for(int i=0;i<4;i++)hammondExtras[layer][i]=f[i];hammondVibrato[layer]=(int)f[4];hammondVibratoType[layer]=Math.max(0,(int)f[4]-1);hammondLeslie[layer]=(int)f[5];hammondBalance[layer]=f[6];
+            SharedPreferences.Editor e=getSharedPreferences("layers",MODE_PRIVATE).edit();for(int i=0;i<18;i++)e.putFloat("b3_extra_"+layer+"_"+i,f[7+i]);e.apply();
+            hammondPercussion[layer]=0;hammondPercHarmonic[layer]=2;hammondPercSoft[layer]=hammondPercSlow[layer]=false;persistHammond(layer);applyHammond(layer,true);
+        }
         void setHammondBar(int layer,int bar,int value){hammondBars[layer][bar]=value;persistHammond(layer);applyHammond(layer);}
         void setHammondOption(int layer,boolean leslie,int value){if(leslie)hammondLeslie[layer]=value;else hammondPercussion[layer]=value;persistHammond(layer);applyHammond(layer,leslie);}
         void setHammondVibrato(int layer,boolean on,int type){hammondVibratoType[layer]=type;hammondVibrato[layer]=on?type+1:0;persistHammond(layer);applyHammond(layer);}
         void setHammondPercussionOn(int layer,boolean on,int harmonicIndex){hammondPercHarmonic[layer]=harmonicIndex;hammondPercussion[layer]=on?harmonicIndex:0;persistHammond(layer);applyHammond(layer);}
         void setHammondPercussionVoicing(int layer,boolean soft,boolean slow){hammondPercSoft[layer]=soft;hammondPercSlow[layer]=slow;persistHammond(layer);applyHammond(layer);}
-        void setHammondBalance(int layer,float value){hammondBalance[layer]=value;persistHammond(layer);applyHammond(layer);}
+        void setHammondBalance(int layer,float value){hammondBalance[layer]=value;getSharedPreferences("layers",MODE_PRIVATE).edit().putFloat("b3_extra_"+layer+"_4",1-value).apply();persistHammond(layer);applyHammond(layer);}
         void setHammondExtra(int layer,int index,float value){hammondExtras[layer][index]=value;persistHammond(layer);applyHammond(layer,false);}
         private void persistHammond(int layer){SharedPreferences.Editor p=getSharedPreferences("layers",MODE_PRIVATE).edit();for(int b=0;b<9;b++)p.putInt("hammond_bar_"+layer+"_"+b,hammondBars[layer][b]);p.putInt("hammond_leslie_"+layer,hammondLeslie[layer]).putInt("hammond_percussion_"+layer,hammondPercussion[layer]).putFloat("hammond_click_"+layer,hammondExtras[layer][0]).putFloat("hammond_leakage_"+layer,hammondExtras[layer][1]).putFloat("hammond_drive_"+layer,hammondExtras[layer][2]).putFloat("hammond_level_"+layer,hammondExtras[layer][3]).putInt("hammond_vibrato_"+layer,hammondVibrato[layer]).putInt("hammond_vibrato_type_"+layer,hammondVibratoType[layer]).putBoolean("hammond_perc_soft_"+layer,hammondPercSoft[layer]).putBoolean("hammond_perc_slow_"+layer,hammondPercSlow[layer]).putFloat("hammond_balance_"+layer,hammondBalance[layer]).apply();}
         private void applyHammond(int layer){applyHammond(layer,false);}
-        private void applyHammond(int layer,boolean updateLeslie){if(audioEngine!=null){int[] bars=hammondBars[layer].clone();for(int b=0;b<9;b++)if(bars[b]<0)bars[b]=6;audioEngine.setHammondControls(layer,bars,hammondLeslie[layer],updateLeslie,hammondPercussion[layer]==0?0:hammondPercussion[layer]+1,hammondExtras[layer][0],hammondExtras[layer][1],hammondExtras[layer][2],hammondExtras[layer][3],hammondVibrato[layer],hammondPercSoft[layer],hammondPercSlow[layer],hammondBalance[layer]);}}
+        private void applyHammond(int layer,boolean updateLeslie){if(audioEngine!=null){int[] bars=hammondBars[layer].clone();for(int b=0;b<9;b++)if(bars[b]<0)bars[b]=6;audioEngine.setHammondControls(layer,bars,hammondLeslie[layer],updateLeslie,hammondPercussion[layer]==0?0:hammondPercussion[layer]+1,hammondExtras[layer][0],hammondExtras[layer][1],hammondExtras[layer][2],hammondExtras[layer][3],hammondVibrato[layer],hammondPercSoft[layer],hammondPercSlow[layer],hammondBalance[layer]);audioEngine.setHammondAdvanced(layer,b3Advanced(layer));}refreshInstrument(layer);}
         void applyLoadedEditorState(int layer){SharedPreferences p=getSharedPreferences("layers",MODE_PRIVATE);layerVolumes[layer]=p.getFloat("control_volume_"+layer,layerVolumes[layer]);layerPan[layer]=p.getFloat("control_pan_"+layer,0);layerPreGainDb[layer]=p.getFloat("pregain_db_"+layer,0);int storedEngine=p.getInt("engine_"+layer,0);modulationEnabled[layer]=p.getBoolean("modulation_enabled_"+layer,storedEngine==4);muted[layer]=p.getBoolean("muted_"+layer,false);silenced[layer]=p.getBoolean("silenced_"+layer,false);solo[layer]=p.getBoolean("solo_"+layer,false);applyLayerGains();
             // Earlier builds saved 0 dB at 1:1, which left the COMP knob with nothing to do: use the desktop defaults.
             if(compressorThreshold[layer]>=.999f&&compressorRatio[layer]<=1.001f){compressorThreshold[layer]=.1259f;compressorRatio[layer]=4f;if(compressorAttackMs[layer]<=.11f&&compressorReleaseMs[layer]<=5.01f){compressorAttackMs[layer]=10f;compressorReleaseMs[layer]=120f;}}
@@ -3878,6 +3849,7 @@ public final class MainActivity extends Activity {
         }
         private boolean hasSolo() { for (boolean value : solo) if (value) return true; return false; }
         private void applyLayerGains() {
+            for(int l=0;l<6;l++)refreshInstrument(l);
             boolean anySolo = hasSolo();
             for (int i = 0; i < 6; i++) {
                 float gain=(!muted[i] && !silenced[i] && (!anySolo || solo[i])) ? faderGain(layerVolumes[i])*preGainLin(i) : 0f;

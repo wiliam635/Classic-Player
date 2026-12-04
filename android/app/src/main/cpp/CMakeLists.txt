@@ -39,4 +39,5 @@ target_compile_features(classic_player_native PRIVATE cxx_std_17)
 # The distributed test APK is debug, but its real-time DSP must not run at
 # -O0. Preserve debug symbols and floating-point semantics (no fast-math).
 target_compile_options(classic_player_native PRIVATE -O3 -fno-math-errno)
-target_link_libraries(classic_player_native oboe android log m)
+add_subdirectory(b3)
+target_link_libraries(classic_player_native classic_b3 oboe android log m)
