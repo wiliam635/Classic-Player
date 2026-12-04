@@ -16,5 +16,8 @@ target_compile_options(classic_b3 PRIVATE -O3 -fno-math-errno)
 if(ANDROID)
     # JUCE only recognises Android when told; otherwise __linux__ selects desktop Linux.
     target_compile_definitions(classic_b3 PRIVATE JUCE_ANDROID=1)
+    # juce_core needs the NDK's cpufeatures helper, shipped as source.
+    target_sources(classic_b3 PRIVATE ${ANDROID_NDK}/sources/android/cpufeatures/cpu-features.c)
+    target_include_directories(classic_b3 PRIVATE ${ANDROID_NDK}/sources/android/cpufeatures)
     target_link_libraries(classic_b3 PRIVATE android log)
 endif()

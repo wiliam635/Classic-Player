@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22.1)
-project(classic_player_native)
+project(classic_player_native C CXX)
 
 # Pin the official Oboe source and verify its archive. Oboe negotiates the
 # platform's fast output path and converts locally when a USB DAC uses 44.1 kHz.
