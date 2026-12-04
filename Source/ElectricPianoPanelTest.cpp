@@ -22,7 +22,7 @@ static std::array<float,24000> render(cr::Params p,double sr=48000){
 static double energy(const std::array<float,24000>& x,int begin=0){double e=0;for(int i=begin;i<int(x.size());++i)e+=x[(size_t)i]*x[(size_t)i];return e;}
 int main(){try{
     cr::Params p;const auto dry=render(p);for(int i=0;i<24000;++i)check(dry[(size_t)i]==(i<4000?.6f*std::sin(float(i)*.057f):0),"neutral exact bypass");
-    for(auto member:{&cr::Params::compOn,&cr::Params::chorusOn,&cr::Params::phaserOn,&cr::Params::delayOn,&cr::Params::panOn,&cr::Params::ampType}){p={};p.*member=1;auto wet=render(p);check(wet!=dry,"effect audible");}
+    for(auto member:{&cr::Params::compOn,&cr::Params::chorusOn,&cr::Params::phaserOn,&cr::Params::delayOn,&cr::Params::panOn,&cr::Params::ampType}){p={};p.panRate=4.2f;p.*member=1;auto wet=render(p);check(wet!=dry,"effect audible");}
     p={};p.compOn=1;p.compMakeup=0;check(energy(render(p))<energy(dry)*.8,"compression reduces energy");
     p={};p.delayOn=1;p.delayTime=100;check(energy(render(p),5000)>1.e-5,"echo tail");
     p={};p.ampType=1;auto condenser=render(p);p.micType=1;check(condenser!=render(p),"microphone response");
@@ -34,7 +34,9 @@ int main(){try{
     };
     p={};p.preampOn=1;p.drive=.4f;p.envelope=.3f;p.eqMidGain=6;
     sensitivity({&cr::Params::drive,&cr::Params::envelope,&cr::Params::preampOn,&cr::Params::eqLow,&cr::Params::eqMidGain,&cr::Params::eqMidFreq,&cr::Params::eqHigh},p);
-    p={};p.panOn=1;sensitivity({&cr::Params::panRate,&cr::Params::panDepth,&cr::Params::panWave,&cr::Params::panSmooth,&cr::Params::panSync},p);
+    p={};p.panOn=1;
+    {auto still=p;still.panRate=0;auto off=still;off.panOn=0;check(render(still)==render(off),"rate zero switches Vari-Pan off");}
+    p.panRate=4.2f;sensitivity({&cr::Params::panRate,&cr::Params::panDepth,&cr::Params::panWave,&cr::Params::panSmooth,&cr::Params::panSync},p);
     p={};p.compOn=1;sensitivity({&cr::Params::compAmount,&cr::Params::compMakeup,&cr::Params::compThresh},p);
     p={};p.chorusOn=1;sensitivity({&cr::Params::chorusRate,&cr::Params::chorusDepth,&cr::Params::chorusDelay,&cr::Params::chorusSpread,&cr::Params::chorusSync},p);
     p={};p.phaserOn=1;sensitivity({&cr::Params::phaserRate,&cr::Params::phaserDepth,&cr::Params::phaserRes,&cr::Params::phaserSpread,&cr::Params::phaserSync},p);

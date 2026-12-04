@@ -14,7 +14,7 @@
     X(eqHigh,     "EQ High",          -15.f,   15.f,    0.f,   0.f)    \
     X(panOn,      "Vari-Pan Ligado",    0.f,    1.f,    0.f,   1.f)    \
     X(panSync,    "Vari-Pan Sync",      0.f,    1.f,    0.f,   1.f)    \
-    X(panRate,    "Vari-Pan Rate",    0.2f,   12.f,    4.2f,  0.f)    \
+    X(panRate,    "Vari-Pan Rate",    0.f,    12.f,    0.f,   0.f)    \
     X(panDepth,   "Vari-Pan Depth",     0.f,    1.f,    0.65f, 0.f)    \
     X(panWave,    "Vari-Pan Onda",      0.f,    3.f,    3.f,   1.f)    \
     X(panSmooth,  "Vari-Pan Suavizar",  0.f,    1.f,    0.25f, 0.f)    \

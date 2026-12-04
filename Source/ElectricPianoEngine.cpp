@@ -181,6 +181,7 @@ const char* ElectricPianoEngine::presetName(int i)
 void ElectricPianoEngine::applyPreset(Config& c,int i)
 {
     c.preset=juce::jlimit(0,6,i);c.controls=ep::factoryPresets[(size_t)c.preset];c.panel=cr::Params{};c.panel.panOn=1.f; // Vari-Pan comes on by default
-    // Presets that moved with the old wheel tremolo now show it on the Vari-Pan block.
-    if(c.controls[5]>0.f){c.panel.panOn=1.f;c.panel.panRate=.5f+11.5f*c.controls[4];c.panel.panDepth=c.controls[5];c.controls[5]=0.f;}
+    // Presets that moved with the old wheel tremolo keep its depth on the Vari-Pan block;
+    // RATE stays at zero (silent) until the player or the mod wheel raises it.
+    if(c.controls[5]>0.f){c.panel.panDepth=c.controls[5];c.controls[5]=0.f;}
 }
