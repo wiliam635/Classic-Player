@@ -14,7 +14,7 @@ public:
         Sf2Engine::LayerConfig routing;
         // Normalised volume, release, brightness, bark, pan rate (0.5..12 Hz), depth.
         ep::Controls controls = ep::factoryPresets[0];
-        cr::Params panel;
+        cr::Params panel = [] { cr::Params p; p.panOn = 1.f; return p; }(); // a new Rhodes starts with Vari-Pan on
         int preset = 0;
         static constexpr int controlCount = 6 + cr::numParams;
         std::array<int,controlCount> cc = [] { std::array<int,controlCount> a {}; a.fill(-1); return a; }(), channel {};

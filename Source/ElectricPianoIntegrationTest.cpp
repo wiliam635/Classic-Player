@@ -221,7 +221,7 @@ int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;tr
         check(full>0.001f,"master base level");check(zero<1e-5f,"master 0 silences Principal");check(std::abs(half/full-.5f)<.1f,"master scales Principal");setMaster(80);}
     // Real AudioProcessor buses: isolation, centre unity, constant power and fallback.
     for(int i=1;i<processor->activeLayerCount();++i){auto r=processor->layerConfig(i);r.enabled=false;processor->setLayerConfig(i,r);}
-    c={};c.controls[5]=0;processor->setElectricPianoConfig(0,c);
+    c={};c.controls[5]=0;c.panel.panOn=0;processor->setElectricPianoConfig(0,c); // Vari-Pan would move the pan being measured
     auto render=[&](float pan,int requested,bool extra){
         auto layout=processor->getBusesLayout();layout.outputBuses.set(1,extra?juce::AudioChannelSet::stereo():juce::AudioChannelSet::disabled());
         check(processor->setBusesLayout(layout),"bus layout");

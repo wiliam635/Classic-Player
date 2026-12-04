@@ -385,7 +385,6 @@ public:
         // leaves the factory preset); level and cabinet settings do not.
         knob(console, level, &Config::level, "level", false);
         knob(console, leakage, &Config::leakage, "leakage", true);
-        knob(console, reverb, &Config::organReverb, "reverb", true);
         knob(console, click, &Config::click, "click", true);
         knob(console, drive, &Config::drive, "drive", true);
         knob(rotary, drumGain, &Config::drumGain, "drumGain", false);
@@ -418,7 +417,6 @@ public:
         target.addItem("Click", 12);
         target.addItem("Leakage", 13);
         target.addItem("Drive", 14);
-        target.addItem("Reverb", 15);
         target.setSelectedId(1, juce::dontSendNotification);
         for (auto* component : std::initializer_list<juce::Component*> {&target, &learn, &clear, &mapping})
             addAndMakeVisible(component);
@@ -465,8 +463,7 @@ public:
         percSlow.setBounds(836, 48, 52, 116);
         percThird.setBounds(893, 48, 52, 116);
         leakage.setBounds(720, 186, 56, 62);
-        reverb.setBounds(778, 186, 56, 62);
-        click.setBounds(836, 186, 56, 62);
+        click.setBounds(807, 186, 56, 62);
         drive.setBounds(894, 186, 56, 62);
         level.setBounds(974, 48, 136, 142);
         power.setBounds(70, 30, 110, 80);
@@ -525,9 +522,9 @@ private:
         };
         face.addAndMakeVisible(slider);
     }
-    std::array<juce::Slider*, 20> knobSliders()
+    std::array<juce::Slider*, 19> knobSliders()
     {
-        return {&level, &leakage, &reverb, &click, &drive, &drumGain, &reflections, &distance, &hornSpeed, &drumSpeed, &acceleration,
+        return {&level, &leakage, &click, &drive, &drumGain, &reflections, &distance, &hornSpeed, &drumSpeed, &acceleration,
                 &tune, &clickOff, &percLevel, &percDecay, &vibRate, &vibAmount, &hornWidth, &drumWidth, &dryLevel};
     }
     static void paintConsole(juce::Graphics& g)
@@ -540,8 +537,8 @@ private:
         g.setFont(juce::Font(juce::FontOptions(juce::Font::getDefaultSerifFontName(), 34.0f, juce::Font::bold)));
         g.drawText("Classic B3", 28, 244, 210, 38, juce::Justification::centred);
         ink(g, "PERCUSSION", {720, 26, 224, 18}, 13.0f);
-        const std::array<const char*, 4> smallCaptions {"LEAK", "REVERB", "CLICK", "DRIVE"};
-        for (int i = 0; i < 4; ++i) ink(g, smallCaptions[(size_t) i], {719 + i * 58, 250, 58, 18}, 13.0f);
+        const std::array<const char*, 3> smallCaptions {"LEAK", "CLICK", "DRIVE"};
+        for (int i = 0; i < 3; ++i) ink(g, smallCaptions[(size_t) i], {719 + i * 87, 250, 58, 18}, 13.0f);
         ink(g, "VOLUME", {974, 192, 136, 18}, 13.0f);
     }
     void paintRotary(juce::Graphics& g) const
@@ -610,7 +607,7 @@ private:
         percThird.setState(percHarmonic == 3);
         power.setState(c.rotaryPower);
         mics.setSelectedId(c.mics + 1, juce::dontSendNotification);
-        const std::array<float, 20> values {c.level, c.leakage, c.organReverb, c.click, c.drive, c.drumGain,
+        const std::array<float, 19> values {c.level, c.leakage, c.click, c.drive, c.drumGain,
                                             c.reflections, c.distance, c.hornSpeed, c.drumSpeed, c.acceleration,
                                             c.tune, c.clickOff, c.percLevel, c.percDecay, c.vibRate, c.vibAmount, c.hornWidth, c.drumWidth, c.dryLevel};
         const auto sliders = knobSliders();
@@ -633,7 +630,7 @@ private:
     Face console, rotary, voicing;
     juce::Slider tune, clickOff, percLevel, percDecay, vibRate, vibAmount, hornWidth, drumWidth, dryLevel;
     std::array<Drawbar, 9> bars;
-    juce::Slider level, leakage, reverb, click, drive, drumGain, reflections, distance, hornSpeed, drumSpeed, acceleration;
+    juce::Slider level, leakage, click, drive, drumGain, reflections, distance, hornSpeed, drumSpeed, acceleration;
     Lever lever, rotaryLever;
     Scanner scanner;
     Rocker percOn {"ON", "PERC", "OFF"}, percSoft {"SOFT", "PERC\nVOL", "NORM"},

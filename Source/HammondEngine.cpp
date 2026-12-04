@@ -165,7 +165,8 @@ OrganEngine::Params HammondEngine::params(const Config& c,int leslie)
 {
     OrganEngine::Params p;
     p.bars=c.bars;p.percussion=c.percussion==0?0:c.percussion-1;p.percSoft=c.percSoft;p.percSlow=c.percSlow;
-    p.vibrato=c.vibrato;p.leslie=leslie;p.drive=c.drive;p.click=c.click;p.leakage=c.leakage;p.reverb=c.organReverb;
+    p.vibrato=c.vibrato;p.leslie=leslie;p.drive=c.drive;p.click=c.click;p.leakage=c.leakage;
+    p.reverb=0.f; // only the layer reverb: the organ's own one doubled it (field kept for old programs)
     p.volume=.78567f; // unity gain inside the organ; the layer fader and level act afterwards
     p.rotaryPower=c.rotaryPower;p.mics=c.mics;p.hornSpeed=c.hornSpeed;p.drumSpeed=c.drumSpeed;p.drumGain=c.drumGain;
     p.distance=c.distance;p.reflections=c.reflections;p.acceleration=c.acceleration;
