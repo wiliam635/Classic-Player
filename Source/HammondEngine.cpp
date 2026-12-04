@@ -24,20 +24,22 @@ HammondEngine::Config HammondEngine::preset(int index)
         // Fitted to the Classic Keys B4 recordings (mid/upper keyboard): drive, leakage, click, vibrato, Leslie balance.
         {8,0,3,0,0,0,0,0,0},{8,0,8,2,0,4,0,0,2},{6,7,8,2,0,0,0,0,0},{5,3,5,4,8,6,6,4,1},{7,7,7,0,0,0,0,0,3},{6,8,3,0,0,3,0,0,0},{8,3,2,1,2,3,3,3,5},{7,7,6,0,0,0,0,0,0},{7,6,8,2,0,0,0,0,0},{8,0,5,0,0,0,0,0,0} }};
     Config c; c.preset = juce::jlimit(0,presetNames().size()-1,index);
+    // Every registration is picked with percussion off and a gentle key click (never above 10%).
+    const auto gentle=[](Config x){x.percussion=0;x.click=juce::jmin(x.click,.1f);return x;};
     if(c.preset>=firstListedPreset){
         const auto& t=HammondTones::list[(size_t)(c.preset-firstListedPreset)];
         c.routing.release=0.0f;c.routing.velocitySensitivityOff=true;
         c.bars=t.bars;c.percussion=t.percussion;c.percSoft=t.percSoft;c.percSlow=t.percSlow;
         c.percLevel=t.percLevel;c.percDecay=t.percDecay;c.vibrato=t.vibrato;c.vibRate=t.vibRate;
         c.drive=t.drive;c.click=t.click;c.clickOff=t.clickOff;c.leakage=t.leakage;c.organReverb=t.reverb;c.leslie=1;
-        return c;
+        return gentle(c);
     }
     if(c.preset>=43){
         const auto& p=OrganEngine::presets()[(size_t)c.preset-43].params;
         c.routing.release=0.0f;c.routing.velocitySensitivityOff=true;
         c.bars=p.bars;c.percussion=p.percussion==0?0:p.percussion+1;c.percSoft=p.percSoft;c.percSlow=p.percSlow;
         c.vibrato=p.vibrato;c.leslie=p.leslie;c.drive=p.drive;c.click=p.click;c.leakage=p.leakage;c.organReverb=p.reverb;
-        return c;
+        return gentle(c);
     }
     c.bars = bars[(size_t)c.preset];
     c.routing.release = 0.0f;
@@ -48,7 +50,7 @@ HammondEngine::Config HammondEngine::preset(int index)
     c.drumGain = 1.f - c.leslieBalance;
     c.leslie = c.preset == 28 ? 2 : 1;
     c.percussion = c.preset == 3 || c.preset == 29 ? 3 : 0;
-    return c;
+    return gentle(c);
 }
 HammondEngine::Config HammondEngine::validated(Config c)
 {

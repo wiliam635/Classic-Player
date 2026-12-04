@@ -18,7 +18,7 @@ public:
         Sf2Engine::LayerConfig routing;
         std::array<int,9> bars {8,8,7,6,8,5,4,3,2};
         int leslie = 1, percussion = 0, preset = 0;
-        float click = .15f, leakage = .12f, drive = .08f, level = .75f;
+        float click = .1f, leakage = .12f, drive = .08f, level = .75f;
         static constexpr int learnCount = 15;
         std::array<int,15> cc {{-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1}};
         std::array<int,15> channel {};
