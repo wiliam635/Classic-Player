@@ -31,7 +31,13 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Build debug APK
-        run: gradle --no-daemon -p android :app:assembleDebug
+        run: |
+          set -o pipefail
+          if ! gradle --no-daemon -p android :app:assembleDebug 2>&1 | tee gradle.log; then
+            # Annotations are readable without signing in; full logs are not.
+            grep -E -A3 'error:|CMake Error|undefined symbol|\.java:[0-9]+|What went wrong' gradle.log | grep -v '^--' | head -9 | sed 's/^/::error::/'
+            exit 1
+          fi
       - name: Name installer
         run: cp "android/app/build/outputs/apk/debug/app-debug.apk" "android/app/build/outputs/apk/debug/Classic Player 3.0.3 Android.apk"
       - name: Upload Android APK
