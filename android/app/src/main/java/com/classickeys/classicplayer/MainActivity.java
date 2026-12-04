@@ -1423,7 +1423,9 @@ public final class MainActivity extends Activity {
         if(manager!=null)manager.getMemoryInfo(info);
         long available=info.availMem>0?info.availMem:512L*1024*1024;
         long total=info.totalMem>0?info.totalMem:2L*1024*1024*1024;
-        return Math.max(64L*1024*1024,Math.min(1536L*1024*1024,Math.min(available/2,total/3)));
+        // 4 GB class tablets: keep one piano below ~450 MB (large NPNOs then load with fewer velocity layers).
+        long ceiling=total<=4608L*1024*1024?450L*1024*1024:1536L*1024*1024;
+        return Math.max(64L*1024*1024,Math.min(ceiling,Math.min(available/2,total/3)));
     }
     private File nordDirectory(String category){
         int index=java.util.Arrays.asList(NORD_CATEGORIES).indexOf(category);
@@ -1483,7 +1485,7 @@ public final class MainActivity extends Activity {
                 save.apply();screen.applyLoadedEditorState(layer);
                 audioEngine.setNordEqMode(layer,getSharedPreferences("layers",MODE_PRIVATE).getInt("nord_eq_mode_"+layer,0));
                 screen.setAudioStatus("NPNO: "+name+" carregado ("+audioEngine.nordLoadInfo()+")");screen.invalidate();
-                if(libraryReplacePanel!=null){finishLibraryReplace();openNordEditor(layer);}
+                if(libraryReplacePanel!=null){finishLibraryReplace();openLayerEditor(layer);}
             });
         });}catch(java.util.concurrent.RejectedExecutionException ex){pendingLibraryPath[layer]=null;screen.setPresetName(layer,previousLibraryPreset[layer]);screen.setAudioStatus("NPNO: importação indisponível");}
     }
@@ -1554,7 +1556,7 @@ public final class MainActivity extends Activity {
                 save.apply();screen.applyLoadedEditorState(layer);
                 applyLayerPolyphony(layer);
                 screen.setAudioStatus("NSMP: "+name+" carregado ("+audioEngine.nsmpLoadInfo()+")");screen.invalidate();
-                if(libraryReplacePanel!=null){finishLibraryReplace();openNsmpEditor(layer);}
+                if(libraryReplacePanel!=null){finishLibraryReplace();openLayerEditor(layer);}
             });
         });}catch(java.util.concurrent.RejectedExecutionException ex){pendingLibraryPath[layer]=null;screen.setPresetName(layer,previousLibraryPreset[layer]);screen.setAudioStatus("NSMP: importação indisponível");}
     }
@@ -1573,7 +1575,7 @@ public final class MainActivity extends Activity {
         if(files==null)files=new File[0];java.util.Arrays.sort(files,(a,b)->a.getName().compareToIgnoreCase(b.getName()));
         String[] names=new String[files.length];int selected=0;String current=p.getString("nsmp_"+layer,"");
         for(int i=0;i<files.length;++i){names[i]=stripNsmpExtension(files[i].getName());if(files[i].getAbsolutePath().equals(current))selected=i;}
-        if(files.length>0){final File[] library=files;final int off=promptOffset(library,current,"NSMP".equals(screen.engineName(layer)));EditorUi.selector(panel.body,"BIBLIOTECA NSMP",withPrompt(names,off),0,which->{if(which<off)return;libraryReplacePanel=panel;loadNsmpLibraryFile(layer,library[which-off],!"NSMP".equals(screen.engineName(layer)));});}
+        if(files.length>0){final File[] library=files;final int off=promptOffset(library,current,"NSMP".equals(screen.engineName(layer)));EditorUi.selector(panel.body,"BIBLIOTECA NSMP",withPrompt(names,off),off==0?selected:0,which->{if(which<off)return;libraryReplacePanel=panel;loadNsmpLibraryFile(layer,library[which-off],!"NSMP".equals(screen.engineName(layer)));});}
         else panel.body.addView(EditorUi.label(this,"Nenhum NSMP importado ainda.",11));
         LinearLayout actions=EditorUi.gridRow(panel.body);
         EditorUi.addButton(actions,"IMPORTAR NSMP",()->{panel.dialog.dismiss();openNsmpPicker(layer);});
@@ -1583,7 +1585,9 @@ public final class MainActivity extends Activity {
 
     /** A spinner only reports a change, so a list with nothing loaded needs an extra first entry:
      *  otherwise the first file looks selected and touching it never loads it. */
+    /** 0 when the loaded timbre is in the list, so the selector shows it; 1 adds the "ESCOLHER…" entry. */
     private static int promptOffset(File[] library,String current,boolean engineActive){
+        if(engineActive)for(File file:library)if(file.getAbsolutePath().equals(current))return 0;
         return 1;
     }
     private static String[] withPrompt(String[] names,int off){
@@ -1602,7 +1606,7 @@ public final class MainActivity extends Activity {
         if(files==null)files=new File[0];java.util.Arrays.sort(files,(a,b)->a.getName().compareToIgnoreCase(b.getName()));
         String[] names=new String[files.length];int selected=0;String current=p.getString("npno_"+layer,"");
         for(int i=0;i<files.length;++i){names[i]=files[i].getName().replaceFirst("(?i)\\.npno$","");if(files[i].getAbsolutePath().equals(current))selected=i;}
-        if(files.length>0){final File[] library=files;final int off=promptOffset(library,current,"NPNO".equals(screen.engineName(layer)));EditorUi.selector(panel.body,"BIBLIOTECA NPNO",withPrompt(names,off),0,which->{if(which<off)return;libraryReplacePanel=panel;loadNordLibraryFile(layer,library[which-off],category,!"NPNO".equals(screen.engineName(layer)));});}
+        if(files.length>0){final File[] library=files;final int off=promptOffset(library,current,"NPNO".equals(screen.engineName(layer)));EditorUi.selector(panel.body,"BIBLIOTECA NPNO",withPrompt(names,off),off==0?selected:0,which->{if(which<off)return;libraryReplacePanel=panel;loadNordLibraryFile(layer,library[which-off],category,!"NPNO".equals(screen.engineName(layer)));});}
         else panel.body.addView(EditorUi.label(this,"Nenhum NPNO nesta categoria.",11));
         LinearLayout actions=EditorUi.gridRow(panel.body);
         EditorUi.addButton(actions,"IMPORTAR NPNO",()->{panel.dialog.dismiss();openNordPicker(layer,category);});
@@ -2686,7 +2690,7 @@ public final class MainActivity extends Activity {
         for(int i=0;i<files.length;++i){names[i]=files[i].getName().replaceFirst("(?i)\\.npno$","");if(files[i].getAbsolutePath().equals(current))cur=i;}
         final File[] library=files;
         final int off=promptOffset(library,current,"NPNO".equals(screen.engineName(layer)));
-        if(files.length>0)EditorUi.selectorCell(sel,"BIBLIOTECA NPNO",withPrompt(names,off),0,which->{if(which<off)return;libraryReplacePanel=panel;loadNordLibraryFile(layer,library[which-off],cat,false);});
+        if(files.length>0)EditorUi.selectorCell(sel,"BIBLIOTECA NPNO",withPrompt(names,off),off==0?cur:0,which->{if(which<off)return;libraryReplacePanel=panel;loadNordLibraryFile(layer,library[which-off],cat,false);});
         else sel.addView(EditorUi.label(this,"Nenhum NPNO nesta categoria.",11),new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout acts=EditorUi.column(this);top.addView(acts,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout acts1=EditorUi.gridRow(acts);

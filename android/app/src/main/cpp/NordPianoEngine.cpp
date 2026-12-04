@@ -16,7 +16,7 @@
 
 namespace nord_android {
 namespace {
-constexpr size_t headerBytes=44, minimumBody=0x732, directory=0x732;
+constexpr size_t legacyHeaderBytes=24, legacyTrailerBytes=2, headerBytes=44, minimumBody=0x732, directory=0x732;
 constexpr size_t recordBytes=118, wordsPerBlock=511, overlap=64;
 uint16_t be16(const uint8_t* p){return (uint16_t)((p[0]<<8)|p[1]);}
 uint32_t be32(const uint8_t* p){return (uint32_t(p[0])<<24)|(uint32_t(p[1])<<16)|(uint32_t(p[2])<<8)|p[3];}
@@ -213,8 +213,11 @@ bool load(const std::string& path,size_t budget,Instrument& out,std::string& err
     if(loadCache(path,budget,cached)){measureLevels(cached);cached.loadMs=elapsed();setInfo("cache "+std::to_string((int)cached.loadMs)+" ms");out=std::move(cached);return true;}
     if(!loadDecoded(path,budget,out,error))return false;
     measureLevels(out);
-    const double decodeMs=elapsed();storeCache(path,out);out.loadMs=decodeMs;
+    const double decodeMs=elapsed();
+    // A reduced instrument is not cached: with more free memory the next load gets every layer.
+    if(out.velocityStep==1)storeCache(path,out);out.loadMs=decodeMs;
     setInfo("decodificado "+std::to_string((int)decodeMs)+" ms, cache gravado em "+std::to_string((int)(elapsed()-decodeMs))+" ms");
+    if(out.velocityStep>1)setInfo("modo leve: 1 de cada "+std::to_string(out.velocityStep)+" camadas de dinâmica, sem reflexões");
     return true;
 }
 std::string lastLoadInfo(){std::lock_guard<std::mutex> l(infoMutex);return infoText;}
@@ -223,15 +226,19 @@ bool loadDecoded(const std::string& path,size_t budget,Instrument& out,std::stri
     std::ifstream stream(path,std::ios::binary|std::ios::ate);
     if(!stream){error="Arquivo NPNO não encontrado";return false;}
     const std::streamoff fileSize=stream.tellg();
-    if(fileSize<(std::streamoff)(headerBytes+minimumBody)||fileSize>512ll*1024*1024){error="Tamanho NPNO inválido";return false;}
+    if(fileSize<(std::streamoff)(legacyHeaderBytes+minimumBody+legacyTrailerBytes)||fileSize>512ll*1024*1024){error="Tamanho NPNO inválido";return false;}
     stream.seekg(0);std::vector<uint8_t> file((size_t)fileSize);
     if(!stream.read((char*)file.data(),static_cast<std::streamsize>(fileSize))){error="Falha ao ler NPNO";return false;}
     const uint8_t* bytes=file.data();
-    if(std::memcmp(bytes,"CBIN",4)||le32(bytes+4)!=1||std::memcmp(bytes+8,"npno",4)){
+    const uint32_t generation=le32(bytes+4);
+    if(std::memcmp(bytes,"CBIN",4)||generation>1||std::memcmp(bytes+8,"npno",4)){
         error="Não é um NPNO CBIN compatível";return false;
     }
-    const uint8_t* body=bytes+headerBytes;size_t bodySize=file.size()-headerBytes;
-    if(crc32(body,bodySize)!=le32(bytes+24)||std::memcmp(body,"CNSP",4)){
+    // Generation 0 (older pianos) has a shorter header, two footer bytes and no CRC, as on the desktop.
+    const size_t header=generation==0?legacyHeaderBytes:headerBytes,trailer=generation==0?legacyTrailerBytes:0;
+    if(file.size()<header+minimumBody+trailer){error="Tamanho NPNO inválido";return false;}
+    const uint8_t* body=bytes+header;size_t bodySize=file.size()-header-trailer;
+    if((generation==1&&crc32(body,bodySize)!=le32(bytes+24))||std::memcmp(body,"CNSP",4)){
         error="CRC ou fluxo CNSP inválido";return false;
     }
     uint16_t version=be16(body+4),channels=be16(body+0x61e),count=be16(body+0x620);
@@ -245,14 +252,24 @@ bool loadDecoded(const std::string& path,size_t budget,Instrument& out,std::stri
     size_t firstAudio=((dirEnd+192+blockBytes-1)/blockBytes)*blockBytes-192;
     if(firstAudio>bodySize){error="Alinhamento NPNO inválido";return false;}
     for(size_t i=dirEnd;i<firstAudio;++i)if(body[i]){error="Preenchimento NPNO inválido";return false;}
-    uint64_t decodedBytes=0;int highestLayer=0;
-    for(int i=0;i<count;++i){const uint8_t* rec=body+directory+size_t(i)*recordBytes;
-        if(rec[4]<=1){
+    // Choose which velocity layers fit. Step 1 is the whole piano; above that the reflection
+    // bank goes and every Nth layer stays (rank 0, the hardest one, is always kept).
+    std::vector<int> rank(count,0);int highestLayer=0;
+    {size_t first=0;for(int root=0;root<128;++root){const size_t n=be16(body+0x622+root*2);
+        for(size_t i=first;i<first+n;++i){const uint8_t* rec=body+directory+i*recordBytes;
+            if(rec[4]>1)continue;
             if(be32(rec+6)>uint32_t(std::numeric_limits<int>::max())){error="Gravação NPNO longa demais";return false;}
-            decodedBytes+=uint64_t(be32(rec+6))*channels*2u;
             if(rec[4]==0)highestLayer=std::max(highestLayer,int(rec[5]));
-        }}
-    if(decodedBytes>budget){error="Áudio NPNO decodificado excede limite de memória";return false;}
+            for(size_t j=first;j<first+n;++j){const uint8_t* other=body+directory+j*recordBytes;
+                if(other[4]==rec[4]&&other[5]<rec[5])++rank[i];}}
+        first+=n;}}
+    auto keep=[&](size_t i,int step){const uint8_t* rec=body+directory+i*recordBytes;
+        return rec[4]<=1&&(step==1||(rec[4]==0&&rank[i]%step==0));};
+    int step=1;
+    for(;;++step){uint64_t decodedBytes=0;
+        for(size_t i=0;i<count;++i)if(keep(i,step))decodedBytes+=uint64_t(be32(body+directory+i*recordBytes+6))*channels*2u;
+        if(decodedBytes<=budget)break;
+        if(step>=8){error="Áudio NPNO decodificado excede limite de memória";return false;}}
     Instrument result;result.channels=channels;result.gainTenthsDb=(int8_t)body[0x40c];
     std::copy_n(body+0x8c,128,result.keyMap.begin());
     for(int i=0;i<128;++i)result.fineTune[(size_t)i]=(int8_t)body[0x18c+i];
@@ -264,7 +281,7 @@ bool loadDecoded(const std::string& path,size_t budget,Instrument& out,std::stri
         uint32_t start=be32(rec),frames=be32(rec+6);uint16_t blocks=be16(rec+10);
         size_t bytesForStroke=size_t(blocks)*blockBytes;
         if(cursor>bodySize||start!=cursor||bytesForStroke>bodySize-cursor){error="Deslocamento NPNO inválido";return false;}
-        if(rec[4]<=1){Stroke s;s.root=(uint8_t)root;s.bank=rec[4];s.velocityLayer=rec[5];s.trim=be16(rec+0x34);
+        if(keep(index,step)){Stroke s;s.root=(uint8_t)root;s.bank=rec[4];s.velocityLayer=rec[5];s.trim=be16(rec+0x34);
             uint32_t loopStart=be32(rec+0x1c),loopLength=be32(rec+0x20);
             if(loopStart>0&&loopLength>0&&loopStart<frames&&loopLength<=frames-loopStart){s.loopStart=loopStart;s.loopEnd=loopStart+loopLength;}
             result.signedTrim|=s.trim>=0x8000;
@@ -277,6 +294,7 @@ bool loadDecoded(const std::string& path,size_t budget,Instrument& out,std::stri
     }
     if(cursor!=bodySize){error="Bytes extras no fluxo NPNO";return false;}
     for(uint8_t root:result.keyMap)if(root!=0xff&&!attackRoots[root]){error="Mapa de notas NPNO inválido";return false;}
+    result.velocityStep=step;
     if(highestLayer>30)result.velocityScale=std::max(31,(highestLayer*31+26)/27);
     out=std::move(result);return true;
 }

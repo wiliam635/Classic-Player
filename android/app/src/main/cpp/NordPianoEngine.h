@@ -33,6 +33,7 @@ struct Instrument {
     std::vector<Stroke> strokes;
     std::shared_ptr<void> backing;   // keeps the cache mapping alive
     bool fromCache = false;
+    int velocityStep = 1;   // >1: only every Nth velocity layer was kept to fit in memory
     double loadMs = 0;
 };
 
