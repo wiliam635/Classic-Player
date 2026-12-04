@@ -12188,6 +12188,9 @@ void ClassicPlayerAudioProcessorEditor::resized()
         const bool showToggle = !showingLiveSet;
         displayChordButton.setVisible(showToggle);
         displaySpectrumButton.setVisible(showToggle);
+        // The chord name goes below the mode buttons that sit on top of the display.
+        chordLabel.setBorderSize({ showToggle ? 28 : 1, 5, 1, 5 });
+        handleAsyncUpdate(); // refit the font to the space left
         if (showToggle)
         {
             const auto b = chordLabel.getBounds();
@@ -12818,7 +12821,8 @@ void ClassicPlayerAudioProcessorEditor::handleAsyncUpdate()
                          : chord.length() <= 9 ? 46.0f
                          : chord.length() <= 13 ? 36.0f
                          : chord.length() <= 18 ? 28.0f : 21.0f;
-    chordLabel.setFont(juce::FontOptions(fontSize, juce::Font::bold));
+    const auto room = (float) (chordLabel.getHeight() - chordLabel.getBorderSize().getTopAndBottom());
+    chordLabel.setFont(juce::FontOptions(room > 20.0f ? juce::jmin(fontSize, room) : fontSize, juce::Font::bold));
     chordLabel.setText(chord, juce::dontSendNotification);
 }
 
