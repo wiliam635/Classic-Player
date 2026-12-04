@@ -45,3 +45,58 @@ On a physical ARM tablet, omit `-PtestAbis=x86_64`. Required follow-up hardware
 checks: large user SF2 import without UI/audio stalls, AudioTrack underruns and
 render deadline measurements, USB reconnect/actual routed device, sustain,
 six-layer chords and fader movement. Keep 128 voices per layer as the requirement.
+
+## Trim, teto, Rhodes e recuperação automática
+
+Teste local de DSP, sem SDK/JDK (C++17 e `clang++`, ou `CXX` equivalente):
+
+```sh
+android/tests/run-host-dsp.sh
+```
+
+O executável é gerado no diretório temporário do sistema. Ele compila o mixer
+real com um cabeçalho JNI apenas para o teste de host, sem abrir saída Android.
+Valida o trim final +6 dB, identidade bit a bit do limitador abaixo do teto,
+picos ≤ −0,3 dBFS, ganho estéreo ligado e release. Também exercita o Rhodes no
+mixer, roteamento MIDI/canais/pedal, pitch bend, panic, 64 vozes e ausência de
+alocação em Note On/Off/CC/render. Não substitui o build NDK/Oboe do CI.
+
+Novas regressões instrumentadas:
+
+- `MidiLearnRegressionTest.velocityPrefixNeverConsumesAnyActiveLearnOrTouchesTheHud`:
+  CC88 em todos os valores com aprendizados de layer, geral, pad e transpose
+  ativos; não consome learn, não toca o HUD e não enfileira controles de áudio.
+- `previousAndNextHaveIndependentPersistentLearnTargets`: separação das setas.
+- `AudioRegressionTest.electricPianoPedalRoutingAndEffectsUseTheRealMixer`:
+  JNI/mixer Rhodes, canal filtrado, sustain, pan e envio de reverb.
+- `cancelledSampleDecodeCannotReplaceANewerMotor`: NPNO obsoleto preserva o motor
+  escolhido depois dele.
+
+Na validação física/CI, conferir também:
+
+1. Início frio repetido em 128/256/512 frames, Oboe e AudioTrack; gravar
+   `adb logcat -s ClassicAudio`. Conferir até três tentativas, buffer/burst e
+   ausência de reabertura de estabilização quando a latência já é adequada.
+2. Reiniciar áudio manualmente; retirar/reconectar fone/USB, provocar desconexão
+   AAudio e voltar do segundo plano. Conferir áudio recuperado, seleção de saída,
+   nenhum stream duplicado e nenhuma nota presa. Injetar falha de start/callback
+   em dispositivo de teste e conferir que as tentativas terminam.
+3. Casio enviando CC88 seguido de Note On, com cada tipo de learn ativo;
+   somente outro CC deve ser aprendido e a nota deve soar normalmente.
+4. Comparar Rhodes e NPNO “EP1 Deep” com MIDI/ganhos iguais ao desktop; ouvir os
+   sete presets, wheel Depth, canais, pedal e pitch bend. Medir pico do mix com
+   múltiplas layers e EQ/ganhos elevados, além da CPU em ARM de 32 e 64 bits.
+5. Percorrer as setas de todos os motores, inclusive wrap e MIDI mantido em
+   valor alto (um passo por pressão). Alternar rapidamente NPNO/NSMP enquanto
+   outras layers tocam: apenas o último pedido deve aparecer após a carga.
+6. Salvar/reabrir Live Set, exportar/importar preset Rhodes e restaurar backup
+   Android; comparar todos os controles, profundidade via CC1 e learn das setas.
+   Abrir programas anteriores e confirmar os parâmetros antigos preservados.
+7. Inspecionar os cartões em tablet/telefone e inspector aberto: setas e PAN
+   acessíveis, arraste do knob e duplo toque centralizando, sem interferir no
+   fader. Pads vazios devem abrir seletor; carregados devem tocar com filtro de
+   canal MIDI diferente, desde que a layer não esteja silenciada/desligada.
+
+Sem SDK/JDK local, o APK, a instrumentação, screenshots e as rotas físicas não
+foram executados nesta alteração. A revisão de delimitadores Java não equivale
+à compilação Java/Android.

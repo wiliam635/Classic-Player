@@ -97,8 +97,8 @@ public final class MainActivity extends Activity {
     private AudioOutputManager audioOutputManager;
     private volatile String audioCapabilityStatus = "FORMATOS: aguardando rota de áudio";
     private final AudioDeviceCallback audioDeviceCallback = new AudioDeviceCallback() {
-        @Override public void onAudioDevicesAdded(AudioDeviceInfo[] added) { refreshMidiDevices(); restorePreferredAudioDevice(); if(screen!=null)screen.postDelayed(MainActivity.this::restorePreferredAudioDevice,1000); }
-        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) { refreshMidiDevices(); restorePreferredAudioDevice(); }
+        @Override public void onAudioDevicesAdded(AudioDeviceInfo[] added) { refreshMidiDevices(); restorePreferredAudioDevice(); if(audioEngine!=null&&audioOutputManager!=null&&audioOutputManager.outputsChanged())audioEngine.reopenForRouteChange(); if(screen!=null)screen.postDelayed(MainActivity.this::restorePreferredAudioDevice,1000); }
+        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) { refreshMidiDevices(); restorePreferredAudioDevice(); if(audioEngine!=null&&audioOutputManager!=null&&audioOutputManager.outputsChanged())audioEngine.reopenForRouteChange(); }
     };
     private PadEngine padEngine;
     private int pendingPad = -1;
@@ -108,6 +108,7 @@ public final class MainActivity extends Activity {
     private int pendingLearnTarget = -1;
     private volatile int pendingLayerLearn = -1,pendingLayerLearnTarget = -1;
     private Button pendingLayerLearnButton;
+    private final boolean[][][] learnedStepDown=new boolean[6][2][16];
     private final boolean[][][] learnedMuteCcDown = new boolean[6][16][128];
     private final EditorUi.Knob[][] layerMidiKnobs = new EditorUi.Knob[6][4];
     private static final class MidiLearnCandidate {
@@ -153,6 +154,7 @@ public final class MainActivity extends Activity {
             }
             if(timestamp>0){double lag=(System.nanoTime()-timestamp)/1e6;if(lag>=0&&lag<600000){PolySynthEngine.midiAppLagLastMs=lag;if(lag>PolySynthEngine.midiAppLagMaxMs)PolySynthEngine.midiAppLagMaxMs=lag;}}
             midiByteParser.accept(data,offset,count,timestamp,(status,data1,data2,time)->{
+                if((status&0xf0)==0xb0&&data1==88)return;
                 logMidiMessage(status,data1,data2,time);
                 int kind=status&0xf0;
                 if((kind==0x80||kind==0x90)&&time>0){
@@ -167,6 +169,7 @@ public final class MainActivity extends Activity {
     };
 
     private void processMidiMessage(int type, int channel, int first, int second) {
+        if (type == 0xb0 && first == 88) return; // MIDI velocity prefix is intentionally ignored, including learn/HUD.
         if (audioEngine == null) return;
         if (type == 0xb0) {
             screen.setMidiSignal();
@@ -223,10 +226,23 @@ public final class MainActivity extends Activity {
             }
             // CC1 remains the dedicated performance wheel for Hammond/Analog
             // even when it is also assigned to a learned layer or master target.
-            if(first==1)audioEngine.control(first,second,channel);
+            if(first==1){
+                audioEngine.control(first,second,channel);
+                final int wheelValue=second,wheelChannel=channel;
+                mainHandler.post(()->{
+                    if(closing||screen==null)return;
+                    SharedPreferences.Editor e=getSharedPreferences("layers",MODE_PRIVATE).edit();
+                    for(int l=0;l<6;l++)if("RHODES".equals(screen.engineName(l))&&screen.modulationEnabled[l]&&(screen.routeChannel[l]<0||screen.routeChannel[l]==wheelChannel))e.putFloat("ep_control_"+l+"_5",wheelValue/127f);
+                    e.apply();
+                });
+            }
             SharedPreferences layerLearn=getSharedPreferences("midi_learn",MODE_PRIVATE);
             boolean learnedLayerControl=false;
             for(int layer=0;layer<6;layer++){
+                for(int direction=0;direction<2;direction++)if(MidiLearnMapping.load(layerLearn,layer,5+direction).matches(first,channel)){
+                    boolean down=second>=64,was=learnedStepDown[layer][direction][channel];learnedStepDown[layer][direction][channel]=down;
+                    if(down&&!was){final int l=layer,d=direction;mainHandler.post(()->stepLayerPreset(l,d==0?-1:1));}learnedLayerControl=true;
+                }
                 MidiLearnMapping muteMapping=MidiLearnMapping.load(layerLearn,layer,4);
                 if(muteMapping.matches(first,channel)){
                     boolean pressed=second>=64;
@@ -332,6 +348,7 @@ public final class MainActivity extends Activity {
         SharedPreferences preferences=getSharedPreferences("midi_learn",MODE_PRIVATE);
         MidiLearnMapping.save(preferences,layer,target,candidate.cc,candidate.channel);
         if(target==4)learnedMuteCcDown[layer][candidate.channel][candidate.cc]=candidate.last>=64;
+        if(target==5||target==6)learnedStepDown[layer][target-5][candidate.channel]=candidate.last>=64;
         if(button!=null)button.setText(layerLearnLabel(layer,target));
         screen.setMidiStatus("MIDI: layer "+(layer+1)+" "+candidate.label()+" aprendido");
         android.widget.Toast.makeText(this,"ATRIBUÍDO: "+candidate.label(),android.widget.Toast.LENGTH_SHORT).show();
@@ -373,7 +390,7 @@ public final class MainActivity extends Activity {
 
     /** Long-press on a knob: assign a CC (MIDI Learn) or clear it, showing the mapped CC. */
     private void showKnobLearnMenu(final int layer,final int target){
-        final String[] names={"VOLUME","CUTOFF","REVERB","COMP","MUTE"};
+        final String[] names={"VOLUME","CUTOFF","REVERB","COMP","MUTE","TIMBRE ANTERIOR","PRÓXIMO TIMBRE"};
         final String current=layerLearnLabel(layer,target);
         final boolean mapped=!"LEARN".equals(current);
         String[] items=mapped?new String[]{"Atribuir MIDI (mova o controle físico)","Excluir mapeamento"}:new String[]{"Atribuir MIDI (mova o controle físico)"};
@@ -390,6 +407,7 @@ public final class MainActivity extends Activity {
     private void clearLayerMidiLearn(int layer,int target,Button button){
         MidiLearnMapping.clear(getSharedPreferences("midi_learn",MODE_PRIVATE),layer,target);
         if(pendingLayerLearn==layer&&pendingLayerLearnTarget==target)resetLayerLearnCapture();
+        if(target==5||target==6)java.util.Arrays.fill(learnedStepDown[layer][target-5],false);
         if(target==4)for(int channel=0;channel<16;channel++)java.util.Arrays.fill(learnedMuteCcDown[layer][channel],false);
         if(pendingLayerLearn==layer&&pendingLayerLearnTarget==target){pendingLayerLearn=-1;pendingLayerLearnTarget=-1;pendingLayerLearnButton=null;}
         button.setText("LEARN");screen.setMidiStatus("MIDI Learn apagado");
@@ -467,15 +485,30 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < sf2Uris.length; i++) {
             int engine = prefs.getInt("engine_" + i, 1);
             boolean muted=screen.muted[i];
+            if(engine==9){
+                final int layer=i,request=audioEngine.beginLayerLoad(i);
+                String name=prefs.getString("name_"+i,"Classic Rhodes");
+                screen.setLayerName(i,name);screen.setEngineName(i,"RHODES");
+                screen.setPresetName(i,muted?"MUTE · Rhodes":"Carregando Rhodes…");
+                if(!muted)try{fontImporter.execute(()->{
+                    String restored=restoreLayerMotor(layer,9,request);
+                    runOnUiThread(()->{
+                        if(closing||isFinishing()||isDestroyed()||!audioEngine.layerLoadCurrent(layer,request))return;
+                        if(restored==null){screen.setPresetName(layer,"Rhodes indisponível");screen.setAudioStatus("Falha ao reabrir Rhodes da layer "+(layer+1));}
+                        else{screen.applyLoadedEditorState(layer);screen.setPresetName(layer,restored);}
+                    });
+                });}catch(java.util.concurrent.RejectedExecutionException ignored){}
+                continue;
+            }
             if(engine==7){
-                final int layer=i;
+                final int layer=i,request=audioEngine.beginLayerLoad(i);
                 String name=prefs.getString("name_"+i,"Piano Nord");
                 screen.setLayerName(i,name);screen.setEngineName(i,"NPNO");
                 screen.setPresetName(i,muted?"MUTE · NPNO":"Carregando NPNO…");
                 if(!muted)try{fontImporter.execute(()->{
-                    String restored=restoreLayerMotor(layer,7);
+                    String restored=restoreLayerMotor(layer,7,request);
                     runOnUiThread(()->{
-                        if(closing||isFinishing()||isDestroyed())return;
+                        if(closing||isFinishing()||isDestroyed()||!audioEngine.layerLoadCurrent(layer,request))return;
                         if(restored==null){screen.setPresetName(layer,"NPNO indisponível");screen.setAudioStatus("Falha ao reabrir NPNO da layer "+(layer+1));}
                         else{screen.applyLoadedEditorState(layer);screen.setPresetName(layer,restored);}
                     });
@@ -483,14 +516,14 @@ public final class MainActivity extends Activity {
                 continue;
             }
             if(engine==8){
-                final int layer=i;
+                final int layer=i,request=audioEngine.beginLayerLoad(i);
                 String name=prefs.getString("name_"+i,"Nord Sample");
                 screen.setLayerName(i,name);screen.setEngineName(i,"NSMP");
                 screen.setPresetName(i,muted?"MUTE · NSMP":"Carregando NSMP…");
                 if(!muted)try{fontImporter.execute(()->{
-                    String restored=restoreLayerMotor(layer,8);
+                    String restored=restoreLayerMotor(layer,8,request);
                     runOnUiThread(()->{
-                        if(closing||isFinishing()||isDestroyed())return;
+                        if(closing||isFinishing()||isDestroyed()||!audioEngine.layerLoadCurrent(layer,request))return;
                         if(restored==null){screen.setPresetName(layer,"NSMP indisponível");screen.setAudioStatus("Falha ao reabrir NSMP da layer "+(layer+1));}
                         else{screen.applyLoadedEditorState(layer);screen.setPresetName(layer,restored);}
                     });
@@ -610,10 +643,11 @@ public final class MainActivity extends Activity {
         if (!licenseManager.isUsableOffline()) showLoginScreen();
     }
 
+    private boolean audioResumedOnce;
     @Override public void onResume() {
         super.onResume();
         hideSystemBars();
-        if (audioEngine != null) audioEngine.start();
+        if (audioEngine != null) {audioEngine.start();if(audioResumedOnce)audioEngine.reopenForRouteChange();audioResumedOnce=true;}
         startPlaybackService();
         offerBatteryExemption();
         PolySynthEngine.switchFade(1,getSharedPreferences("audio",MODE_PRIVATE).getInt("switch_in_ms",8));
@@ -772,6 +806,7 @@ public final class MainActivity extends Activity {
             }
         }
         if (device == null) {
+            if(!preferences.getBoolean("output_user_selected",false)||savedType==AudioDeviceInfo.TYPE_WIRED_HEADPHONES||savedType==AudioDeviceInfo.TYPE_WIRED_HEADSET)audioEngine.setPreferredDevice(null);
             AudioDeviceInfo routed=audioEngine.routedDevice();
             screen.setAudioStatus(routed==null?"ÁUDIO: saída do sistema":"ÁUDIO: "+routed.getProductName());
             refreshAudioCapabilityStatus();
@@ -936,8 +971,8 @@ public final class MainActivity extends Activity {
         SharedPreferences tp=getSharedPreferences("midi_learn",MODE_PRIVATE);
         if(cc==tp.getInt("transpose_up_cc",-1))return "TRANSPOSE +";
         if(cc==tp.getInt("transpose_down_cc",-1))return "TRANSPOSE −";
-        String[] targets={"VOLUME","FILTRO","REVERB","COMP","MUTE"};
-        for(int layer=0;layer<6;layer++)for(int t=0;t<5;t++)
+        String[] targets={"VOLUME","FILTRO","REVERB","COMP","MUTE","TIMBRE ANTERIOR","PRÓXIMO TIMBRE"};
+        for(int layer=0;layer<6;layer++)for(int t=0;t<7;t++)
             if(MidiLearnMapping.load(tp,layer,t).matches(cc,channel))return "CAMADA "+(layer+1)+" "+targets[t];
         for(int t=0;t<8;t++){
             int learnedChannel=tp.getInt("cc_channel_"+t,-1);
@@ -1312,6 +1347,7 @@ public final class MainActivity extends Activity {
                     screen.setLayerName(layer, name);
                     screen.setEngineName(layer, "SF2");
                     if (resetControls) screen.resetSf2Processing(layer);
+                    if(zeroCategoryRelease(sf2Category(file)))screen.setLayerEnvelope(layer,screen.layerAttack[layer],0f);
                     if (audioEngine.presetCount(layer) > 0) audioEngine.setPreset(layer, 0);
                     String firstPreset = audioEngine.presetCount(layer) > 0
                             ? audioEngine.presetName(layer, 0) : "Preset 1";
@@ -1387,18 +1423,23 @@ public final class MainActivity extends Activity {
         Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
         startActivityForResult(intent,702);
     }
+    private final String[] pendingLibraryPath=new String[6],previousLibraryPreset=new String[6];
     private void loadNordLibraryFile(int layer,File file,String category,boolean resetControls){
         if(audioEngine==null||file==null||!file.isFile())return;
+        if(pendingLibraryPath[layer]==null)previousLibraryPreset[layer]=screen.presetNames[layer];
+        final int request=audioEngine.beginLayerLoad(layer);pendingLibraryPath[layer]=file.getAbsolutePath();
+        screen.setPresetName(layer,"Carregando…");
         screen.setAudioStatus("NPNO: decodificando "+file.getName()+"…");
         try{fontImporter.execute(()->{
-            if(closing)return;
+            if(closing||!audioEngine.layerLoadCurrent(layer,request))return;
             final String error;
             synchronized(importLifecycleLock){
-                error=closing?"Importação cancelada":audioEngine.loadNord(layer,file.getAbsolutePath(),nordDecodedBudget(),nordFinite(category));
+                error=closing?"Importação cancelada":audioEngine.loadNord(layer,file.getAbsolutePath(),nordDecodedBudget(),nordFinite(category),request);
             }
             runOnUiThread(()->{
-                if(closing||isFinishing()||isDestroyed())return;
-                if(error!=null){libraryReplacePanel=null;screen.setAudioStatus("NPNO: "+error);new EditorUi.Alert(this).setTitle("FALHA AO IMPORTAR NPNO").setMessage(error).setPositiveButton("OK",null).show();return;}
+                if(closing||isFinishing()||isDestroyed()||!audioEngine.layerLoadCurrent(layer,request))return;
+                pendingLibraryPath[layer]=null;
+                if(error!=null){screen.setPresetName(layer,previousLibraryPreset[layer]);libraryReplacePanel=null;screen.setAudioStatus("NPNO: "+error);new EditorUi.Alert(this).setTitle("FALHA AO IMPORTAR NPNO").setMessage(error).setPositiveButton("OK",null).show();return;}
                 prepareLayerMotorReplacement(layer);deactivatePadLayer(layer);
                 String name=file.getName().replaceFirst("(?i)\\.npno$","");
                 screen.setLayerName(layer,name);screen.setEngineName(layer,"NPNO");screen.setPresetName(layer,name);
@@ -1458,22 +1499,26 @@ public final class MainActivity extends Activity {
     private void loadNsmpLibraryFile(int layer,File file,boolean resetControls){
         if(audioEngine==null||file==null||!file.isFile())return;
         if(!isNsmpName(file.getName())){screen.setAudioStatus("NSMP: escolha um arquivo .nsmp, .nsmp3 ou .nsmp4");return;}
+        if(pendingLibraryPath[layer]==null)previousLibraryPreset[layer]=screen.presetNames[layer];
+        final int request=audioEngine.beginLayerLoad(layer);pendingLibraryPath[layer]=file.getAbsolutePath();
+        screen.setPresetName(layer,"Carregando…");
         screen.setAudioStatus("NSMP: decodificando "+file.getName()+"…");
         try{fontImporter.execute(()->{
-            if(closing)return;
+            if(closing||!audioEngine.layerLoadCurrent(layer,request))return;
             final String error;
             synchronized(importLifecycleLock){
-                error=closing?"Importação cancelada":audioEngine.loadNsmp(layer,file.getAbsolutePath(),nordDecodedBudget());
+                error=closing?"Importação cancelada":audioEngine.loadNsmp(layer,file.getAbsolutePath(),nordDecodedBudget(),request);
             }
             runOnUiThread(()->{
-                if(closing||isFinishing()||isDestroyed())return;
-                if(error!=null){libraryReplacePanel=null;screen.setAudioStatus("NSMP: "+error);new EditorUi.Alert(this).setTitle("FALHA AO IMPORTAR NSMP").setMessage(error).setPositiveButton("OK",null).show();return;}
+                if(closing||isFinishing()||isDestroyed()||!audioEngine.layerLoadCurrent(layer,request))return;
+                pendingLibraryPath[layer]=null;
+                if(error!=null){screen.setPresetName(layer,previousLibraryPreset[layer]);libraryReplacePanel=null;screen.setAudioStatus("NSMP: "+error);new EditorUi.Alert(this).setTitle("FALHA AO IMPORTAR NSMP").setMessage(error).setPositiveButton("OK",null).show();return;}
                 prepareLayerMotorReplacement(layer);deactivatePadLayer(layer);
                 String name=stripNsmpExtension(file.getName());
                 screen.setLayerName(layer,name);screen.setEngineName(layer,"NSMP");screen.setPresetName(layer,name);
                 SharedPreferences.Editor save=getSharedPreferences("layers",MODE_PRIVATE).edit()
-                        .putInt("engine_"+layer,8).putString("nsmp_"+layer,file.getAbsolutePath()).putString("name_"+layer,name);
-                screen.setLayerEnvelope(layer,resetControls?.005f:screen.layerAttack[layer],resetControls?0.30f:screen.layerRelease[layer]);
+                        .putInt("engine_"+layer,8).putString("nsmp_"+layer,file.getAbsolutePath()).putString("name_"+layer,name).putString("nord_category_"+layer,nsmpCategory(file));
+                screen.setLayerEnvelope(layer,resetControls?.005f:screen.layerAttack[layer],zeroCategoryRelease(nsmpCategory(file))?0f:(resetControls?0.30f:screen.layerRelease[layer]));
                 if(resetControls){
                     screen.setLayerRouting(layer,-1,0,0,true);
                     screen.setLearnedVolume(layer,.8f);screen.setLayerPan(layer,0f);
@@ -1490,7 +1535,15 @@ public final class MainActivity extends Activity {
     private void openNsmpEditor(int layer){
         SharedPreferences p=getSharedPreferences("layers",MODE_PRIVATE);
         EditorUi.Panel panel=new EditorUi.Panel(this,"LAYER "+(layer+1)+" · NSMP","Biblioteca Nord Sample e controles da layer.");
-        File[] files=nsmpDirectory().listFiles((dir,name)->isNsmpName(name));
+        String category=p.getString("nsmp_browser_category_"+layer,p.getString("nord_category_"+layer,NORD_CATEGORIES[4]));
+        EditorUi.selector(panel.body,"CATEGORIA",NORD_CATEGORIES,Math.max(0,java.util.Arrays.asList(NORD_CATEGORIES).indexOf(category)),which->{
+            p.edit().putString("nsmp_browser_category_"+layer,NORD_CATEGORIES[which]).apply();panel.dialog.dismiss();openNsmpEditor(layer);
+        });
+        String loaded=p.getString("nsmp_"+layer,"");
+        if(!loaded.isEmpty())EditorUi.addButton(EditorUi.gridRow(panel.body),"CATEGORIZAR TIMBRE ATUAL",()->chooseImportCategory("NSMP",category,chosen->{
+            getSharedPreferences("nsmp_categories",MODE_PRIVATE).edit().putString(new File(loaded).getName(),chosen).apply();p.edit().putString("nord_category_"+layer,chosen).apply();panel.dialog.dismiss();openNsmpEditor(layer);
+        }));
+        File[] files=nsmpDirectory().listFiles((dir,name)->isNsmpName(name)&&category.equals(nsmpCategory(new File(dir,name))));
         if(files==null)files=new File[0];java.util.Arrays.sort(files,(a,b)->a.getName().compareToIgnoreCase(b.getName()));
         String[] names=new String[files.length];int selected=0;String current=p.getString("nsmp_"+layer,"");
         for(int i=0;i<files.length;++i){names[i]=stripNsmpExtension(files[i].getName());if(files[i].getAbsolutePath().equals(current))selected=i;}
@@ -1545,12 +1598,14 @@ public final class MainActivity extends Activity {
     }
 
     private void chooseLayerSource(int layer) {
+        if(audioEngine!=null)audioEngine.beginLayerLoad(layer);if(pendingLibraryPath[layer]!=null)screen.setPresetName(layer,previousLibraryPreset[layer]);pendingLibraryPath[layer]=null;
         EditorUi.Panel panel=new EditorUi.Panel(this,"ADICIONAR MOTOR · LAYER "+(layer+1),"Escolha o motor sonoro desta camada.");
-        String[] names={"SOUNDFONT 2 (.sf2)","NORD PIANO (.npno)","DX7 SYSEX (.syx)","CLASSIC KEYS ANALOG","HAMMOND / LESLIE","DRUM PADS","PADS CONTÍNUOS","NORD SAMPLE (.nsmp)"};
+        String[] names={"SOUNDFONT 2 (.sf2)","NORD PIANO (.npno)","DX7 SYSEX (.syx)","CLASSIC KEYS ANALOG","HAMMOND / LESLIE","DRUM PADS","PADS CONTÍNUOS","NORD SAMPLE (.nsmp)","CLASSIC RHODES"};
         for(int i=0;i<names.length;i+=2){LinearLayout row=EditorUi.gridRow(panel.body);for(int j=i;j<Math.min(i+2,names.length);j++){final int which=j;Button b=EditorUi.button(this,names[which],()->{
             panel.dialog.dismiss();if(which==0)openSf2Picker(layer);else if(which==1)openNordEditor(layer);else if(which==2)openDx7Picker(layer);
             else if(which==3){activateAnalog(layer);openAnalogEditor(layer);}
             else if(which==4){activateHammond(layer);openHammondEditor(layer);}
+            else if(which==8)activateElectricPiano(layer);
             else if(which==7)openNsmpEditor(layer);
             else openPadEditor(layer,which==6);
             });row.addView(b,new LinearLayout.LayoutParams(0,EditorUi.dp(this,44),1));}}
@@ -1609,6 +1664,7 @@ public final class MainActivity extends Activity {
         }
         else if(engine.equals("NSMP"))showPresetEditor(layer,"LAYER "+(layer+1)+" · NSMP","Ajuste a layer Nord Sample.",new String[]{screen.layerNames[layer]==null?"":screen.layerNames[layer]},0,i->{},"IMPORTAR NSMP",()->openNsmpPicker(layer));
         else if(engine.equals("ANALOG"))openAnalogEditor(layer);
+        else if(engine.equals("RHODES"))openElectricPianoEditor(layer);
         else if(engine.equals("HAMMOND"))openHammondEditor(layer);
         else if(engine.contains("PADS"))openPadEditor(layer,engine.startsWith("CONT"));
         else openSoundFontEditor(layer);
@@ -1749,8 +1805,10 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private String restoreLayerMotor(int layer,int engine){
-        String result=restoreLayerMotorRaw(layer,engine);
+    private String restoreLayerMotor(int layer,int engine){return restoreLayerMotor(layer,engine,audioEngine.beginLayerLoad(layer));}
+    private String restoreLayerMotor(int layer,int engine,int request){
+        if(closing||!audioEngine.layerLoadCurrent(layer,request))return null;
+        String result=restoreLayerMotorRaw(layer,engine,request);
         if(result!=null&&audioEngine!=null){applyLayerPolyphony(layer);if(engine==7)applyNordOptions(layer);}
         return result;
     }
@@ -1761,7 +1819,7 @@ public final class MainActivity extends Activity {
         audioEngine.setNordOptions(layer,p.getInt("nord_dyn_"+layer,0),p.getBoolean("nord_soft_"+layer,false),false,p.getFloat("nord_decay_"+layer,15f));
         audioEngine.setNordExtras(layer,p.getBoolean("nord_long_rel_"+layer,false),p.getBoolean("nord_string_res_"+layer,false));
     }
-    private String restoreLayerMotorRaw(int layer,int engine){
+    private String restoreLayerMotorRaw(int layer,int engine,int request){
         if(audioEngine==null)return null;
         SharedPreferences prefs=getSharedPreferences("layers",MODE_PRIVATE);
         if(engine==1){
@@ -1794,7 +1852,7 @@ public final class MainActivity extends Activity {
             String path=prefs.getString("npno_"+layer,null);
             String category=prefs.getString("nord_category_"+layer,NORD_CATEGORIES[0]);
             if(path==null)return null;
-            String error=audioEngine.loadNord(layer,path,nordDecodedBudget(),nordFinite(category));
+            String error=audioEngine.loadNord(layer,path,nordDecodedBudget(),nordFinite(category),request);
             if(error!=null)return null;
             audioEngine.setNordEqMode(layer,prefs.getInt("nord_eq_mode_"+layer,0));
             return prefs.getString("name_"+layer,new File(path).getName());
@@ -1802,9 +1860,13 @@ public final class MainActivity extends Activity {
         if(engine==8){
             String path=prefs.getString("nsmp_"+layer,null);
             if(path==null)return null;
-            String error=audioEngine.loadNsmp(layer,path,nordDecodedBudget());
+            String error=audioEngine.loadNsmp(layer,path,nordDecodedBudget(),request);
             if(error!=null)return null;
             return prefs.getString("name_"+layer,new File(path).getName());
+        }
+        if(engine==9){
+            if(!audioEngine.activateElectricPiano(layer,request))return null;audioEngine.setElectricPianoControls(layer,electricPianoControls(layer));
+            return EP_NAMES[Math.max(0,Math.min(6,prefs.getInt("ep_preset_"+layer,0)))];
         }
         if(engine==3){
             int preset=prefs.getInt("analog_preset_"+layer,0);
@@ -1824,6 +1886,7 @@ public final class MainActivity extends Activity {
     /** A newly chosen motor replaces the muted one; do not reload the old motor first. */
     private void prepareLayerMotorReplacement(int layer){
         if(layer<0||layer>=6)return;
+        audioEngine.beginLayerLoad(layer);pendingLibraryPath[layer]=null;
         screen.setLayerModulationEnabled(layer,false);
         if(screen.muted[layer]){
             screen.muted[layer]=false;
@@ -1857,6 +1920,80 @@ public final class MainActivity extends Activity {
         screen.setLayerName(layer,"Sem SoundFont"); screen.setEngineName(layer,"VAZIA"); screen.setPresetName(layer,"");
         screen.applyLayerGains();
     }
+
+    private static final String[] EP_NAMES={"Clássico","Suitcase","Brilhante","Suave","Bark","Vari-Pan","Estúdio"};
+    private static final float[][] EP_PRESETS={{.75f,0,.65f,0,.2173913f,0},{.78f,0,.55f,.08f,.26f,.25f},{.70f,0,.94f,.05f,.2173913f,0},{.82f,0,.30f,0,.13f,0},{.68f,0,.73f,.55f,.2173913f,0},{.75f,0,.63f,.10f,.3043478f,.8f},{.72f,0,.77f,.03f,.2173913f,0}};
+    private float[] electricPianoControls(int layer){
+        SharedPreferences p=getSharedPreferences("layers",MODE_PRIVATE);int preset=Math.max(0,Math.min(6,p.getInt("ep_preset_"+layer,0)));
+        float[] values=EP_PRESETS[preset].clone();for(int k=0;k<6;k++)values[k]=p.getFloat("ep_control_"+layer+"_"+k,values[k]);return values;
+    }
+    private void electricPianoPreset(int layer,int preset){
+        preset=Math.floorMod(preset,7);SharedPreferences.Editor e=getSharedPreferences("layers",MODE_PRIVATE).edit().putInt("ep_preset_"+layer,preset);
+        for(int k=0;k<6;k++)e.putFloat("ep_control_"+layer+"_"+k,EP_PRESETS[preset][k]);e.apply();
+        audioEngine.setElectricPianoControls(layer,EP_PRESETS[preset]);screen.setPresetName(layer,EP_NAMES[preset]);
+    }
+    private void activateElectricPiano(int layer){
+        final int request=audioEngine.beginLayerLoad(layer);
+        screen.setAudioStatus("Rhodes: preparando motor…");
+        fontImporter.execute(()->{
+            if(closing||!audioEngine.layerLoadCurrent(layer,request))return;final boolean loaded=audioEngine.activateElectricPiano(layer,request);
+            runOnUiThread(()->{
+                if(closing||!audioEngine.layerLoadCurrent(layer,request))return;if(!loaded){screen.setAudioStatus("Rhodes: memória insuficiente ou falha ao preparar o motor");return;}prepareLayerMotorReplacement(layer);deactivatePadLayer(layer);
+                getSharedPreferences("layers",MODE_PRIVATE).edit().putInt("engine_"+layer,9).putString("name_"+layer,"Classic Rhodes").apply();
+                screen.setLayerName(layer,"Classic Rhodes");screen.setEngineName(layer,"RHODES");screen.setLayerEnvelope(layer,0,0);screen.setLayerModulationEnabled(layer,true);
+                electricPianoPreset(layer,0);screen.applyLoadedEditorState(layer);screen.applyLayerGains();openElectricPianoEditor(layer);
+            });
+        });
+    }
+    private void openElectricPianoEditor(int layer){
+        int preset=Math.max(0,Math.min(6,getSharedPreferences("layers",MODE_PRIVATE).getInt("ep_preset_"+layer,0)));
+        showPresetEditor(layer,"LAYER "+(layer+1)+" · CLASSIC RHODES","Motor próprio · Vari-Pan estéreo",EP_NAMES,preset,
+                which->electricPianoPreset(layer,which),"TROCAR MOTOR",()->panicAndChooseLayerSource(layer));
+    }
+    private void buildElectricPianoControls(int layer,LinearLayout body){
+        float[] values=electricPianoControls(layer);String[] names={"VOLUME","RELEASE","TIMBRE","BARK","VARI-PAN RATE","DEPTH"};
+        for(int row=0;row<2;row++){LinearLayout knobs=EditorUi.knobRow(body);for(int n=row*3;n<row*3+3;n++){
+            final int k=n;float low=k==4?.5f:0,high=k==4?12:100;
+            EditorUi.knob(knobs,names[k],k==4?.5f+11.5f*values[k]:100*values[k],low,high,k==4?" Hz":" %",v->{
+                values[k]=k==4?(v-.5f)/11.5f:v/100;
+                getSharedPreferences("layers",MODE_PRIVATE).edit().putFloat("ep_control_"+layer+"_"+k,values[k]).apply();
+                audioEngine.setElectricPianoControls(layer,values);
+            });
+        }}
+    }
+
+    private void stepLayerPreset(int layer,int direction){
+        if(closing||audioEngine==null||screen.muted[layer])return;
+        SharedPreferences p=getSharedPreferences("layers",MODE_PRIVATE);String engine=screen.engineName(layer);int count,index;
+        if(engine.equals("RHODES")){electricPianoPreset(layer,p.getInt("ep_preset_"+layer,0)+direction);return;}
+        if(engine.equals("SF2")){
+            count=audioEngine.presetCount(layer);if(count<=0)return;index=Math.floorMod(p.getInt("preset_"+layer,0)+direction,count);
+            if(audioEngine.setPreset(layer,index)){p.edit().putInt("preset_"+layer,index).apply();soundFontLayers[layer].setPreset(index);screen.setPresetName(layer,audioEngine.presetName(layer,index));}return;
+        }
+        if(engine.equals("DX7")){
+            count=audioEngine.dx7PatchCount(layer);if(count<=0)return;index=Math.floorMod(p.getInt("dx7_patch_"+layer,0)+direction,count);
+            if(audioEngine.setDx7Patch(layer,index)){p.edit().putInt("dx7_patch_"+layer,index).apply();screen.setPresetName(layer,audioEngine.dx7PatchName(layer,index));}return;
+        }
+        if(engine.equals("ANALOG")){
+            count=audioEngine.analogPresetCount();if(count<=0)return;index=Math.floorMod(p.getInt("analog_preset_"+layer,0)+direction,count);
+            if(audioEngine.setAnalogPreset(layer,index)){screen.setAnalogPresetDefaults(layer,index);screen.setPresetName(layer,audioEngine.analogPresetName(index));}return;
+        }
+        if(engine.equals("HAMMOND")){
+            count=audioEngine.hammondPresetCount();if(count<=0)return;index=Math.floorMod(p.getInt("hammond_preset_"+layer,0)+direction,count);
+            if(audioEngine.setHammondPreset(layer,index)){p.edit().putInt("hammond_preset_"+layer,index).apply();screen.setHammondPresetDefaults(layer,index);screen.setPresetName(layer,audioEngine.hammondPresetName(index));}return;
+        }
+        String category=p.getString("nord_category_"+layer,NORD_CATEGORIES[4]);File[] files;
+        boolean nord=engine.equals("NPNO");if(!nord&&!engine.equals("NSMP"))return;
+        if(nord)files=nordDirectory(category).listFiles((dir,name)->name.toLowerCase(java.util.Locale.ROOT).endsWith(".npno"));
+        else files=nsmpDirectory().listFiles((dir,name)->isNsmpName(name)&&category.equals(nsmpCategory(new File(dir,name))));
+        if(files==null||files.length==0)return;java.util.Arrays.sort(files,(a,b)->a.getName().compareToIgnoreCase(b.getName()));
+        String current=pendingLibraryPath[layer]!=null?pendingLibraryPath[layer]:p.getString((nord?"npno_":"nsmp_")+layer,"");index=direction>0?-1:0;
+        for(int i=0;i<files.length;i++)if(files[i].getAbsolutePath().equals(current)){index=i;break;}
+        File next=files[Math.floorMod(index+direction,files.length)];
+        if(nord)loadNordLibraryFile(layer,next,category,false);else loadNsmpLibraryFile(layer,next,false);
+    }
+    private static boolean zeroCategoryRelease(String category){return "Piano Elétrico".equals(category)||"Piano DX".equals(category)||"Órgão".equals(category)||"Organ".equals(category);}
+    private String nsmpCategory(File file){return getSharedPreferences("nsmp_categories",MODE_PRIVATE).getString(file.getName(),NORD_CATEGORIES[4]);}
 
     private void activateAnalog(int layer) {
         boolean preserveAnalogModulation="ANALOG".equals(screen.engineName(layer))&&screen.modulationEnabled[layer];
@@ -2024,11 +2161,11 @@ public final class MainActivity extends Activity {
         new EditorUi.Alert(this).setTitle("SALVAR NO LIVE SET "+(slot+1)).setView(input)
                 .setPositiveButton("SALVAR",(d,w)->{
                     SharedPreferences layers=getSharedPreferences("layers",MODE_PRIVATE),live=getSharedPreferences("live_set",MODE_PRIVATE);SharedPreferences.Editor e=live.edit();
-                    String root="bank_"+bank+"_slot_"+slot;e.putInt(root+"_version",14).putFloat(root+"_master",screen.masterVolume);for(int layer=0;layer<6;layer++){String p=root+"_"+layer+"_";e.putInt(p+"engine",layers.getInt("engine_"+layer,0));e.putString(p+"sf2",layers.getString("sf2_"+layer,null));e.putString(p+"dx7",layers.getString("dx7_"+layer,null));e.putString(p+"npno",layers.getString("npno_"+layer,null));e.putString(p+"nsmp",layers.getString("nsmp_"+layer,null));e.putString(p+"nordCategory",layers.getString("nord_category_"+layer,NORD_CATEGORIES[0]));e.putInt(p+"nordEq",layers.getInt("nord_eq_mode_"+layer,-1));e.putString(p+"name",layers.getString("name_"+layer,null));e.putInt(p+"preset",layers.getInt("preset_"+layer,0));e.putInt(p+"dx7_patch",layers.getInt("dx7_patch_"+layer,0));e.putInt(p+"analog",layers.getInt("analog_preset_"+layer,0));e.putInt(p+"hammond",layers.getInt("hammond_preset_"+layer,0));e.putFloat(p+"volume",screen.layerVolumes[layer]).putFloat(p+"pan",screen.layerPan[layer]).putBoolean(p+"muted",screen.muted[layer]).putBoolean(p+"solo",screen.solo[layer]).putBoolean(p+"modulation",screen.modulationEnabled[layer]);}
+                    String root="bank_"+bank+"_slot_"+slot;e.putInt(root+"_version",14).putFloat(root+"_master",screen.masterVolume);for(int layer=0;layer<6;layer++){String p=root+"_"+layer+"_";e.putInt(p+"engine",layers.getInt("engine_"+layer,0));e.putString(p+"sf2",layers.getString("sf2_"+layer,null));e.putString(p+"dx7",layers.getString("dx7_"+layer,null));e.putString(p+"npno",layers.getString("npno_"+layer,null));e.putString(p+"nsmp",layers.getString("nsmp_"+layer,null));e.putString(p+"nordCategory",layers.getString("nord_category_"+layer,NORD_CATEGORIES[0]));e.putInt(p+"nordEq",layers.getInt("nord_eq_mode_"+layer,-1));e.putString(p+"name",layers.getString("name_"+layer,null));e.putInt(p+"preset",layers.getInt("preset_"+layer,0));e.putInt(p+"dx7_patch",layers.getInt("dx7_patch_"+layer,0));e.putInt(p+"analog",layers.getInt("analog_preset_"+layer,0));e.putInt(p+"hammond",layers.getInt("hammond_preset_"+layer,0));e.putInt(p+"epPreset",layers.getInt("ep_preset_"+layer,0));for(int k=0;k<6;k++)e.putFloat(p+"epControl"+k,electricPianoControls(layer)[k]);e.putFloat(p+"volume",screen.layerVolumes[layer]).putFloat(p+"pan",screen.layerPan[layer]).putBoolean(p+"muted",screen.muted[layer]).putBoolean(p+"solo",screen.solo[layer]).putBoolean(p+"modulation",screen.modulationEnabled[layer]);}
                     SharedPreferences pads=getSharedPreferences("pads",MODE_PRIVATE);e.putFloat(root+"_pad_fade",pads.getFloat("crossfade_seconds",1f)).putInt(root+"_pad_stop_cc",pads.getInt("pad_stop_cc",-1));for(int pad=0;pad<12;pad++){e.putString(root+"_drum_pad_"+pad,pads.getString(padSampleKey(false,pad),null)).putString(root+"_continuous_pad_"+pad,pads.getString(padSampleKey(true,pad),null)).putString(root+"_drum_pad_name_"+pad,pads.getString(padNameKey(false,pad),null)).putString(root+"_continuous_pad_name_"+pad,pads.getString(padNameKey(true,pad),null)).putInt(root+"_pad_note_"+pad,pads.getInt("pad_note_"+pad,36+pad)).putInt(root+"_pad_cc_"+pad,pads.getInt("pad_cc_"+pad,-1));}
                     e.putInt(root+"_version",14).putFloat(root+"_reverb",screen.masterReverb).putFloat(root+"_chorus",screen.masterChorus);
                     SharedPreferences midiLearn=getSharedPreferences("midi_learn",MODE_PRIVATE);
-                    for(int layer=0;layer<6;layer++)for(int target=0;target<5;target++){
+                    for(int layer=0;layer<6;layer++)for(int target=0;target<7;target++){
                         String key="layer_"+layer+"_"+target;
                         e.putInt(root+"_learn_"+layer+"_"+target,midiLearn.getInt(key,-1))
                                 .putInt(root+"_learn_channel_"+layer+"_"+target,midiLearn.getInt(key+"_channel",-1));
@@ -2092,7 +2229,7 @@ public final class MainActivity extends Activity {
         e.putFloat("master_volume",live.getFloat(root+"_master",screen.masterVolume))
             .putFloat("master_reverb",screen.masterReverb).putFloat("master_chorus",screen.masterChorus);
         if(version>=7){SharedPreferences.Editor learned=getSharedPreferences("midi_learn",MODE_PRIVATE).edit();
-            for(int layer=0;layer<6;layer++)for(int target=0;target<5;target++){
+            for(int layer=0;layer<6;layer++)for(int target=0;target<7;target++){
                 int cc=live.getInt(root+"_learn_"+layer+"_"+target,-1);String key="layer_"+layer+"_"+target;
                 if(cc<0)learned.remove(key).remove(key+"_channel");else{
                     learned.putInt(key,cc).putInt(key+"_channel",version>=9?live.getInt(root+"_learn_channel_"+layer+"_"+target,-1):-1);
@@ -2105,6 +2242,7 @@ public final class MainActivity extends Activity {
                 if(cc<0)learned.remove(key).remove("cc_channel_"+target);else learned.putInt(key,cc).putInt("cc_channel_"+target,channel);
             }
             learned.apply();}
+        for(boolean[][] perLayer:learnedStepDown)for(boolean[] perDirection:perLayer)java.util.Arrays.fill(perDirection,false);
         for(int layer=0;layer<6;layer++){String p=root+"_"+layer+"_";int savedEngine=live.getInt(p+"engine",0);e.putInt("engine_"+layer,savedEngine).putString("sf2_"+layer,live.getString(p+"sf2",null)).putString("dx7_"+layer,live.getString(p+"dx7",null)).putString("npno_"+layer,live.getString(p+"npno",null)).putString("nsmp_"+layer,live.getString(p+"nsmp",null)).putString("nord_category_"+layer,live.getString(p+"nordCategory",NORD_CATEGORIES[0])).putInt("nord_eq_mode_"+layer,live.getInt(p+"nordEq",-1)).putString("name_"+layer,live.getString(p+"name",null)).putInt("preset_"+layer,live.getInt(p+"preset",0)).putInt("dx7_patch_"+layer,live.getInt(p+"dx7_patch",0)).putInt("analog_preset_"+layer,live.getInt(p+"analog",0)).putInt("hammond_preset_"+layer,live.getInt(p+"hammond",0)).putBoolean("modulation_enabled_"+layer,version>=14?live.getBoolean(p+"modulation",savedEngine==4):savedEngine==4)
             .putFloat("control_volume_"+layer,live.getFloat(p+"volume",screen.layerVolumes[layer])).putFloat("control_pan_"+layer,live.getFloat(p+"pan",0)).putBoolean("muted_"+layer,live.getBoolean(p+"muted",false)).putBoolean("solo_"+layer,live.getBoolean(p+"solo",false))
             .putFloat("control_attack_"+layer,live.getFloat(p+"attack",screen.layerAttack[layer])).putFloat("control_release_"+layer,live.getFloat(p+"release",screen.layerRelease[layer]))
@@ -2116,6 +2254,7 @@ public final class MainActivity extends Activity {
             .putFloat("control_cutoff_"+layer,live.getFloat(p+"cutoff",100)).putFloat("control_reverb_"+layer,live.getFloat(p+"reverbSend",0)).putFloat("control_comp_"+layer,version>=13?live.getFloat(p+"compMix",0):0f).putFloat("control_chorus_"+layer,live.getFloat(p+"chorus",0)).putFloat("reverb_size_"+layer,live.getFloat(p+"reverbSize",55)).putFloat("reverb_damping_"+layer,live.getFloat(p+"reverbDamping",45)).putFloat("reverb_width_"+layer,live.getFloat(p+"reverbWidth",100))
             .putInt("route_channel_"+layer,live.getInt(p+"routeChannel",-1)).putInt("route_octave_"+layer,live.getInt(p+"routeOctave",0)).remove("route_low_"+layer).remove("route_high_"+layer).putInt("route_velocity_"+layer,live.getInt(p+"routeVelocity",0)).putInt("route_mode_"+layer,live.getInt(p+"routeMode",0)).putBoolean("route_sustain_"+layer,live.getBoolean(p+"routeSustain",true))
             .putInt("hammond_leslie_"+layer,live.getInt(p+"hammondLeslie",1)).putInt("hammond_percussion_"+layer,live.getInt(p+"hammondPercussion",0)).putInt("hammond_vibrato_"+layer,live.getInt(p+"hammondVibrato",0)).putInt("hammond_vibrato_type_"+layer,live.getInt(p+"hammondVibratoType",0)).putBoolean("hammond_perc_soft_"+layer,live.getBoolean(p+"hammondPercSoft",false)).putBoolean("hammond_perc_slow_"+layer,live.getBoolean(p+"hammondPercSlow",false)).putFloat("hammond_balance_"+layer,live.getFloat(p+"hammondBalance",.5f));
+            e.putInt("ep_preset_"+layer,live.getInt(p+"epPreset",0));for(int k=0;k<6;k++)e.putFloat("ep_control_"+layer+"_"+k,live.getFloat(p+"epControl"+k,EP_PRESETS[0][k]));
             for(int bar=0;bar<9;bar++)e.putInt("hammond_bar_"+layer+"_"+bar,live.getInt(p+"hammondBar"+bar,6));
             for(int control=0;control<4;control++)e.putFloat(new String[]{"hammond_click_","hammond_leakage_","hammond_drive_","hammond_level_"}[control]+layer,live.getFloat(p+"hammondExtra"+control,new float[]{.15f,.12f,.12f,.8f}[control]));
             for(int control=0;control<19;control++)e.putFloat("analog_control_"+layer+"_"+control,live.getFloat(p+"analogControl"+control,screen.analogControls[layer][control]));
@@ -2255,15 +2394,18 @@ public final class MainActivity extends Activity {
         if(requestCode==703&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null&&pendingLayer>=0){
             final Uri uri=data.getData();final int layer=pendingLayer;
             pendingLayer=-1;
+            chooseImportCategory("NSMP",NORD_CATEGORIES[4],category->{
             screen.setAudioStatus("NSMP: copiando para a biblioteca…");
             try{fontImporter.execute(()->{
                 String path=cacheNsmp(uri);
                 runOnUiThread(()->{
                     if(closing||isFinishing()||isDestroyed())return;
                     if(path==null){screen.setAudioStatus("NSMP: falha ao copiar arquivo");return;}
+                    getSharedPreferences("nsmp_categories",MODE_PRIVATE).edit().putString(new File(path).getName(),category).apply();
                     loadNsmpLibraryFile(layer,new File(path),!"NSMP".equals(screen.engineName(layer)));
                 });
             });}catch(java.util.concurrent.RejectedExecutionException ex){screen.setAudioStatus("NSMP: importação indisponível");}
+            });
             return;
         }
         if (requestCode == 701 && resultCode == RESULT_OK && data != null && data.getData() != null && pendingLayer >= 0) {
@@ -2616,10 +2758,11 @@ public final class MainActivity extends Activity {
             }else if("SF2".equals(engine)&&!plate){
                 TextView loaded=EditorUi.label(this,screen.layerNames[layer],11);loaded.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);loaded.setSingleLine(true);loaded.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);body.addView(loaded,new LinearLayout.LayoutParams(-1,EditorUi.dp(this,22)));
             }
-            if(!plate&&!("HAMMOND".equals(engine)&&panel.docked))EditorUi.selector(body,"TIMBRE",items,selected,which->{selection.apply(which);if(analog)renderLayerEditorPage(layer,panel,page,items,which,selection,secondaryLabel,secondaryAction);});
+            if(!plate&&!("HAMMOND".equals(engine)&&panel.docked))EditorUi.selector(body,"TIMBRE",items,selected,which->{selection.apply(which);if(analog||"RHODES".equals(engine))renderLayerEditorPage(layer,panel,page,items,which,selection,secondaryLabel,secondaryAction);});
             LinearLayout source=EditorUi.gridRow(body);if(secondaryLabel!=null&&!plate&&!(panel.docked&&"TROCAR MOTOR".equals(secondaryLabel)))EditorUi.addButton(source,secondaryLabel,()->{panel.dialog.dismiss();secondaryAction.run();});if(!panel.docked&&(secondaryLabel==null||!secondaryLabel.equals("TROCAR MOTOR")))EditorUi.addButton(source,"TROCAR MOTOR",()->{panel.dialog.dismiss();panicAndChooseLayerSource(layer);});
             if(source.getChildCount()==0)body.removeView(source);
             if("HAMMOND".equals(engine))buildHammondControls(layer,body,panel.docked?items:null,selected,ix->{selection.apply(ix);renderLayerEditorPage(layer,panel,0,items,ix,selection,secondaryLabel,secondaryAction);});
+            if("RHODES".equals(engine))buildElectricPianoControls(layer,body);
             if(analog)buildAnalogOscillatorControls(layer,body);
             if(!plate){LinearLayout presets=EditorUi.gridRow(body);EditorUi.addButton(presets,"EXPORTAR PRESET…",()->exportLayerPreset(layer));EditorUi.addButton(presets,"IMPORTAR PRESET…",()->importLayerPreset(layer));}
             if("NPNO".equals(engine)&&!plate){
@@ -2708,7 +2851,7 @@ public final class MainActivity extends Activity {
             if(panel.docked){LinearLayout wrapMidi=new LinearLayout(this);body.addView(wrapMidi,new LinearLayout.LayoutParams(-1,-2));buildDockedGeneralParams(layer,desktopBox("PARAMETROS GERAIS",wrapMidi),5);}
             else buildRoutingControls(layer,body);
             TextView heading=EditorUi.label(this,"MIDI LEARN · mapeamento por layer/alvo (CC + canal) · mova um controle por vez",10);heading.setTextColor(EditorUi.MUTED);heading.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);body.addView(heading,new LinearLayout.LayoutParams(-1,EditorUi.dp(this,26)));
-            String[] targets={"VOLUME","CUTOFF","REVERB","COMP","MUTE"};
+            String[] targets={"VOLUME","CUTOFF","REVERB","COMP","MUTE","TIMBRE ANTERIOR","PRÓXIMO TIMBRE"};
             for(int target=0;target<targets.length;target++){
                 final int t=target;LinearLayout line=EditorUi.gridRow(body);TextView label=EditorUi.label(this,targets[t],10);label.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);line.addView(label,new LinearLayout.LayoutParams(0,EditorUi.dp(this,44),1));
                 final int layerIndex=layer,targetIndex=t;Button learnButton=EditorUi.button(this,layerLearnLabel(layerIndex,targetIndex),()->{});learnButton.setOnClickListener(v->toggleLayerMidiLearn(layerIndex,targetIndex,learnButton));line.addView(learnButton,new LinearLayout.LayoutParams(0,EditorUi.dp(this,44),1));
@@ -3261,7 +3404,8 @@ public final class MainActivity extends Activity {
         try{
             SharedPreferences prefs=getSharedPreferences("layers",MODE_PRIVATE);JSONObject json=new JSONObject();json.put("format","ClassicPlayerAndroidLayerPreset");json.put("version",4);json.put("engine",screen.engineName(layer));json.put("sourceName",screen.layerNames[layer]);json.put("sourcePath",prefs.getString("npno_"+layer,prefs.getString("sf2_"+layer,prefs.getString("dx7_"+layer,""))));json.put("modulationEnabled",screen.modulationEnabled[layer]);
             if("NPNO".equals(screen.engineName(layer)))json.put("nordCategory",prefs.getString("nord_category_"+layer,NORD_CATEGORIES[0])).put("nordEq",prefs.getInt("nord_eq_mode_"+layer,-1));
-            String presetKey=screen.engineName(layer).equals("SF2")?"preset_":screen.engineName(layer).equals("DX7")?"dx7_patch_":screen.engineName(layer).equals("ANALOG")?"analog_preset_":"hammond_preset_";json.put("preset",prefs.getInt(presetKey+layer,0));
+            String presetKey=screen.engineName(layer).equals("SF2")?"preset_":screen.engineName(layer).equals("DX7")?"dx7_patch_":screen.engineName(layer).equals("ANALOG")?"analog_preset_":screen.engineName(layer).equals("RHODES")?"ep_preset_":"hammond_preset_";json.put("preset",prefs.getInt(presetKey+layer,0));
+            if("RHODES".equals(screen.engineName(layer)))for(int k=0;k<6;k++)json.put("epControl"+k,electricPianoControls(layer)[k]);
             json.put("volume",screen.layerVolumes[layer]).put("pan",screen.layerPan[layer]).put("attack",screen.layerAttack[layer]).put("release",screen.layerRelease[layer]).put("cutoff",screen.layerCutoff[layer]).put("reverbSend",screen.layerReverb[layer]).put("compMix",screen.layerCompMix[layer]).put("chorus",screen.layerChorus[layer]).put("mute",screen.muted[layer]).put("solo",screen.solo[layer]);
             json.put("sf2Original",screen.sf2OriginalSound[layer]);
             json.put("eqLow",screen.eqLow[layer]).put("eqMid",screen.eqMid[layer]).put("eqHigh",screen.eqHigh[layer]).put("eqLowFreq",screen.eqLowFreq[layer]).put("eqMidFreq",screen.eqMidFreq[layer]).put("eqHighFreq",screen.eqHighFreq[layer]).put("eqLowQ",screen.eqLowQ[layer]).put("eqMidQ",screen.eqMidQ[layer]).put("eqHighQ",screen.eqHighQ[layer]).put("eqHighPass",screen.eqHighPass[layer]).put("eqLowPass",screen.eqLowPass[layer]);
@@ -3269,7 +3413,7 @@ public final class MainActivity extends Activity {
             json.put("routeChannel",screen.routeChannel[layer]).put("routeOctave",screen.routeOctave[layer]).put("routeVelocity",screen.routeVelocity[layer]).put("routeMode",screen.routeMode[layer]).put("routeSustain",screen.routeSustain[layer]);
             json.put("hammondLeslie",screen.hammondLeslie[layer]).put("hammondPercussion",screen.hammondPercussion[layer]);for(int i=0;i<9;i++)json.put("hammondBar"+i,screen.hammondBars[layer][i]);for(int i=0;i<4;i++)json.put("hammondExtra"+i,screen.hammondExtras[layer][i]);json.put("hammondVibrato",screen.hammondVibrato[layer]).put("hammondVibratoType",screen.hammondVibratoType[layer]).put("hammondPercSoft",screen.hammondPercSoft[layer]).put("hammondPercSlow",screen.hammondPercSlow[layer]).put("hammondBalance",(double)screen.hammondBalance[layer]);
             json.put("analogPink",screen.analogPinkNoise[layer]).put("analogMono",screen.analogMonophonic[layer]).put("analogOsc1Tune",screen.analogOsc1Tune[layer]);for(int i=0;i<19;i++)json.put("analogControl"+i,screen.analogControls[layer][i]);for(int i=0;i<3;i++)json.put("analogWave"+i,screen.analogWaves[layer][i]).put("analogEnabled"+i,screen.analogOscillatorEnabled[layer][i]);
-            JSONObject learn=new JSONObject();SharedPreferences cc=getSharedPreferences("midi_learn",MODE_PRIVATE);for(int i=0;i<5;i++){String key=layerLearnKey(layer,i);learn.put("cc"+i,cc.getInt(key,-1)).put("channel"+i,cc.getInt(key+"_channel",-1));}json.put("midiLearn",learn);
+            JSONObject learn=new JSONObject();SharedPreferences cc=getSharedPreferences("midi_learn",MODE_PRIVATE);for(int i=0;i<7;i++){String key=layerLearnKey(layer,i);learn.put("cc"+i,cc.getInt(key,-1)).put("channel"+i,cc.getInt(key+"_channel",-1));}json.put("midiLearn",learn);
             pendingLayerPresetJson=json.toString(2);pendingLayerPresetLayer=layer;Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE,"Classic Player Layer "+(layer+1)+".json");startActivityForResult(intent,722);
         }catch(Exception ignored){new EditorUi.Alert(this).setMessage("Não foi possível preparar o preset da layer.").setPositiveButton("OK",null).show();}
     }
@@ -3305,6 +3449,10 @@ public final class MainActivity extends Activity {
         }
         else if(engine.equals("DX7")){if(audioEngine!=null&&audioEngine.setDx7Patch(layer,preset)){screen.setPresetName(layer,audioEngine.dx7PatchName(layer,preset));prefs.edit().putInt("dx7_patch_"+layer,preset).apply();}}
         else if(engine.equals("ANALOG")){if(audioEngine!=null&&audioEngine.setAnalogPreset(layer,preset)){screen.setPresetName(layer,audioEngine.analogPresetName(preset));screen.setAnalogPresetDefaults(layer,preset);}}
+        else if(engine.equals("RHODES")){
+            electricPianoPreset(layer,preset);float[] values=electricPianoControls(layer);SharedPreferences.Editor e=prefs.edit();
+            for(int k=0;k<6;k++){values[k]=(float)json.optDouble("epControl"+k,values[k]);e.putFloat("ep_control_"+layer+"_"+k,values[k]);}e.apply();audioEngine.setElectricPianoControls(layer,values);
+        }
         else if(engine.equals("HAMMOND")){if(audioEngine!=null)audioEngine.setHammondPreset(layer,preset);prefs.edit().putInt("hammond_preset_"+layer,preset).apply();screen.setPresetName(layer,audioEngine==null?"Hammond":audioEngine.hammondPresetName(preset));}
         if(engine.equals("SF2"))screen.setSf2OriginalSound(layer,false);
         if(legacySf2Effects)screen.resetSf2Processing(layer);
@@ -3318,7 +3466,7 @@ public final class MainActivity extends Activity {
         boolean requestedMute=json.optBoolean("mute",false);screen.solo[layer]=json.optBoolean("solo",false);prefs.edit().putBoolean("solo_"+layer,screen.solo[layer]).apply();
         if(engine.equals("HAMMOND")){screen.hammondLeslie[layer]=json.optInt("hammondLeslie",screen.hammondLeslie[layer]);screen.hammondPercussion[layer]=json.optInt("hammondPercussion",screen.hammondPercussion[layer]);for(int i=0;i<9;i++)screen.hammondBars[layer][i]=json.optInt("hammondBar"+i,screen.hammondBars[layer][i]);for(int i=0;i<4;i++)screen.hammondExtras[layer][i]=(float)json.optDouble("hammondExtra"+i,screen.hammondExtras[layer][i]);screen.hammondVibrato[layer]=json.optInt("hammondVibrato",0);screen.hammondVibratoType[layer]=json.optInt("hammondVibratoType",0);screen.hammondPercSoft[layer]=json.optBoolean("hammondPercSoft",false);screen.hammondPercSlow[layer]=json.optBoolean("hammondPercSlow",false);screen.hammondBalance[layer]=(float)json.optDouble("hammondBalance",.5);screen.persistHammond(layer);screen.applyHammond(layer,true);}
         if(engine.equals("ANALOG")){screen.setAnalogOsc1Tune(layer,(float)json.optDouble("analogOsc1Tune",screen.analogOsc1Tune[layer]));for(int i=0;i<19;i++)screen.setAnalogControl(layer,i,(float)json.optDouble("analogControl"+i,screen.analogControls[layer][i]));for(int i=0;i<3;i++){screen.setAnalogWave(layer,i,json.optInt("analogWave"+i,screen.analogWaves[layer][i]));screen.setAnalogOption(layer,i,json.optBoolean("analogEnabled"+i,screen.analogOscillatorEnabled[layer][i]));}screen.setAnalogOption(layer,3,json.optBoolean("analogPink",screen.analogPinkNoise[layer]));screen.setAnalogOption(layer,4,json.optBoolean("analogMono",screen.analogMonophonic[layer]));}
-        JSONObject learn=json.optJSONObject("midiLearn");if(learn!=null){SharedPreferences.Editor cc=getSharedPreferences("midi_learn",MODE_PRIVATE).edit();for(int i=0;i<5;i++){String key=layerLearnKey(layer,i);int value=learn.optInt("cc"+i,-1);if(value<0){cc.remove(key).remove(key+"_channel");}else{cc.putInt(key,value).putInt(key+"_channel",learn.optInt("channel"+i,-1));}cc.putBoolean(key+"_relative",false);}cc.apply();}
+        JSONObject learn=json.optJSONObject("midiLearn");if(learn!=null){SharedPreferences.Editor cc=getSharedPreferences("midi_learn",MODE_PRIVATE).edit();for(int i=0;i<7;i++){String key=layerLearnKey(layer,i);int value=learn.optInt("cc"+i,-1);if(value<0){cc.remove(key).remove(key+"_channel");}else{cc.putInt(key,value).putInt(key+"_channel",learn.optInt("channel"+i,-1));}cc.putBoolean(key+"_relative",false);}cc.apply();}
         setLayerMuted(layer,requestedMute);screen.applyLayerGains();screen.invalidate();
     }
 
@@ -3886,7 +4034,9 @@ public final class MainActivity extends Activity {
                     continue;
                 }
                 float artTop=top+h*.16f,artBottom=artTop+EditorUi.dp(getContext(),48);
-                drawLayerArtwork(canvas,i,x+EditorUi.dp(getContext(),10),artTop,x+cardW-EditorUi.dp(getContext(),10),artBottom,accent);
+                button(canvas,"◀",x+EditorUi.dp(getContext(),5),artTop,x+cardW*.23f,artBottom,false);
+                button(canvas,"▶",x+cardW*.77f,artTop,x+cardW-EditorUi.dp(getContext(),5),artBottom,false);
+                drawLayerArtwork(canvas,i,x+cardW*.25f,artTop,x+cardW*.75f,artBottom,accent);
                 float railTop = artBottom + EditorUi.dp(getContext(),10), railBottom = top + cardH - h * .09f;
                 drawMeter(canvas, x+cardW*.12f, railTop, cardW*.105f, railBottom,
                         audioEngine == null ? 0f : audioEngine.layerPeak(i));
@@ -3897,6 +4047,12 @@ public final class MainActivity extends Activity {
                     float y = railTop + (railBottom-railTop)*tick/(ticks.length-1);
                     text(canvas, ticks[tick], x+cardW*.67f, y+4, h*.012f, EditorUi.MUTED);
                 }
+                float panX=x+cardW*.83f,panY=top+cardH-h*.035f,panR=h*.022f;
+                paint.setColor(EditorUi.SURFACE);canvas.drawCircle(panX,panY,panR,paint);
+                paint.setColor(accent);paint.setStrokeWidth(EditorUi.dp(getContext(),2));
+                double angle=(-90+layerPan[i]*135)*Math.PI/180;
+                canvas.drawLine(panX,panY,panX+(float)Math.cos(angle)*panR*.8f,panY+(float)Math.sin(angle)*panR*.8f,paint);
+                paint.setTextAlign(Paint.Align.CENTER);text(canvas,"PAN",panX,panY-panR-h*.008f,h*.012f,EditorUi.MUTED);
                 paint.setTextAlign(Paint.Align.CENTER);
                 text(canvas, faderLabel(layerVolumes[i]), x + cardW*.49f, top + cardH - h*.027f, h*.016f, textColour);
                 paint.setTextAlign(Paint.Align.LEFT);
@@ -3947,6 +4103,11 @@ public final class MainActivity extends Activity {
                 int layer=activeLayerAt(p);float cardX=mixerCardX(p,mw),cardW=mixerCardWidth(layer,mw);
                 if(tx<cardX||tx>cardX+cardW)continue;
                 if(y>=h*.17f+h*.016f&&y<=h*.17f+h*.063f)return tx>=cardX+cardW*.54f&&tx<=cardX+cardW*.70f?new int[]{layer,4}:null;
+                float artTop=h*.17f+h*.16f,artBottom=artTop+EditorUi.dp(getContext(),48);
+                if(!isPadLayer(layer)&&y>=artTop&&y<=artBottom){
+                    if(tx<=cardX+cardW*.23f)return new int[]{layer,5};
+                    if(tx>=cardX+cardW*.77f)return new int[]{layer,6};
+                }
                 if(isPadLayer(layer)){
                     boolean continuous=engineNames[layer].startsWith("CONT");int columns=continuous?3:2;
                     float gridLeft=cardX+EditorUi.dp(getContext(),10),gridRight=cardX+cardW*.78f;
@@ -3965,7 +4126,32 @@ public final class MainActivity extends Activity {
             }
             return null;
         }
+        private int panDragLayer=-1,lastPanTapLayer=-1;
+        private float panDragY,panDragStart;private long lastPanTap;
+        private boolean handlePanTouch(MotionEvent event){
+            if(liveSet||settings)return false;
+            int action=event.getActionMasked();float h=getHeight(),mw=getWidth()-dockInset;
+            if(action==MotionEvent.ACTION_DOWN){
+                float tx=event.getX()+layerScrollX;
+                for(int p=0;p<activeLayerCount();p++){
+                    int layer=activeLayerAt(p);if(isPadLayer(layer))continue;
+                    float x=mixerCardX(p,mw),cw=mixerCardWidth(layer,mw),cy=h*.17f+h*cardFrac()-h*.035f;
+                    if(Math.abs(tx-(x+cw*.83f))>cw*.17f||Math.abs(event.getY()-cy)>h*.04f)continue;
+                    panDragLayer=layer;panDragY=event.getY();panDragStart=layerPan[layer];
+                    long now=android.os.SystemClock.uptimeMillis();
+                    if(lastPanTapLayer==layer&&now-lastPanTap<ViewConfiguration.getDoubleTapTimeout()){
+                        setLayerPan(layer,0);panDragStart=0;lastPanTap=0;
+                    }else{lastPanTap=now;lastPanTapLayer=layer;}
+                    return true;
+                }
+            }
+            if(panDragLayer<0)return false;
+            if(action==MotionEvent.ACTION_MOVE)setLayerPan(panDragLayer,Math.max(-1,Math.min(1,panDragStart+(panDragY-event.getY())/EditorUi.dp(getContext(),80))));
+            if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)panDragLayer=-1;
+            invalidate();return true;
+        }
         @Override public boolean onTouchEvent(MotionEvent event) {
+            if(handlePanTouch(event))return true;
             final int action = event.getActionMasked();
             final boolean tap = action == MotionEvent.ACTION_UP;
             final float w = getWidth(), h = getHeight(), mw = w - dockInset;
@@ -4097,6 +4283,11 @@ public final class MainActivity extends Activity {
                         if(layerTouchX >= cardX+cardW*.74f)showLayerActions(layer);
                         else{setLayerMuted(layer,!muted[layer]);applyLayerGains();invalidate();}
                         return true;
+                    }
+                    float navTop=h*.17f+h*.16f,navBottom=navTop+EditorUi.dp(getContext(),48);
+                    if(tap&&!isPadLayer(layer)&&event.getY()>=navTop&&event.getY()<=navBottom){
+                        if(layerTouchX<=cardX+cardW*.23f){stepLayerPreset(layer,-1);return true;}
+                        if(layerTouchX>=cardX+cardW*.77f){stepLayerPreset(layer,1);return true;}
                     }
                     if(isPadLayer(layer)){
                         boolean continuous=engineNames[layer].startsWith("CONT");

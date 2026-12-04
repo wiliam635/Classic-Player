@@ -15,6 +15,7 @@ FetchContent_MakeAvailable(oboe)
 # keeps SF2 loading available offline on Android 6+ without relying on a server.
 set(MSFA_DIR "${CMAKE_CURRENT_LIST_DIR}/../../../../../third_party/msfa")
 add_library(classic_player_native SHARED
+    ep/ElectricPiano.cpp
     ClassicPlayerNative.cpp
     NordPianoEngine.cpp
     NsmpEngine.cpp

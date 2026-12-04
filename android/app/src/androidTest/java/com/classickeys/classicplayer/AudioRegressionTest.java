@@ -688,4 +688,29 @@ public class AudioRegressionTest {
             screenshot.recycle();
         } finally { instrumentation.runOnMainSync(activity::finish); instrumentation.waitForIdleSync(); }
     }
+    @Test public void electricPianoPedalRoutingAndEffectsUseTheRealMixer() throws Exception {
+        engine.activateElectricPiano(0);assertEquals(9,engine.engineType(0));assertEquals(64,engine.voiceBudget(0));
+        engine.setElectricPianoControls(0,new float[]{.75f,0,.65f,0,.2173913f,0});
+        engine.setLayerGain(0,.8f);engine.setLayerEnvelope(0,0,0);engine.setLayerRouting(0,2,1,0,127,0,true,0);
+        engine.noteOn(60,100,1);assertEquals(0,engine.activeVoices(0));assertTrue(rms(pcm(RATE/10))<.0001);
+        engine.setSustain(2,true);engine.noteOn(60,100,2);engine.noteOff(60,2);
+        assertTrue(rms(pcm(RATE/10))>.0001);assertEquals(1,engine.activeVoices(0));
+        engine.setSustain(2,false);pcm(RATE*2);assertEquals(0,engine.activeVoices(0));
+        engine.setLayerPan(0,-1);engine.noteOn(64,100,2);pcm(1024);short[] left=pcm(RATE/10);
+        double l=0,r=0;for(int n=0;n<left.length;n+=2){l+=Math.abs((int)left[n]);r+=Math.abs((int)left[n+1]);}
+        assertTrue("Rhodes must use the layer pan",l>r*10);engine.allNotesOff();pcm(RATE);
+        engine.setLayerPan(0,0);engine.setLayerTone(0,100,1,0,0);engine.noteOn(60,100,2);pcm(RATE/10);engine.noteOff(60,2);
+        assertTrue("Rhodes must feed the shared reverb",rms(pcm(RATE/4))>.00001);
+        engine.allNotesOff();pcm(RATE*3);assertEquals(0,engine.activeVoices(0));
+    }
+
+    @Test public void cancelledSampleDecodeCannotReplaceANewerMotor() throws Exception {
+        File source=new File(context.getCacheDir(),"cancelled-royal.npno");
+        try(InputStream in=InstrumentationRegistry.getInstrumentation().getContext().getAssets().open("fixture-royal-grand.npno");OutputStream out=new FileOutputStream(source)){
+            byte[] bytes=new byte[65536];int n;while((n=in.read(bytes))>0)out.write(bytes,0,n);
+        }
+        int stale=engine.beginLayerLoad(0);engine.activateElectricPiano(0);
+        String result=engine.loadNord(0,source.getAbsolutePath(),256L*1024*1024,true,stale);
+        assertEquals("Pedido substituído",result);assertEquals(9,engine.engineType(0));
+    }
 }

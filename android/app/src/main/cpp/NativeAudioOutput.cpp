@@ -9,6 +9,9 @@
 #include <memory>
 #include <mutex>
 #include <time.h>
+#include <thread>
+#include <chrono>
+#include <android/log.h>
 
 // Shared by the offline regression renderer and the actual device callback.
 bool renderClassicPlayerPcm(int16_t* output, int frames,bool realtime);
@@ -37,6 +40,7 @@ public:
     std::array<int16_t,kSourceRing*2> sourceRing{};
     int64_t sourceFrames=0;
     double sourcePosition=0.0;
+    std::atomic<int64_t> lastCallbackNanos{0};
     std::atomic<int> error{0};
     std::atomic<int> contentions{0};
     std::atomic<int> callbackMicros{0};
@@ -135,6 +139,7 @@ public:
         while(elapsedMicros>maxMicros &&
               !maxCallbackMicros.compare_exchange_weak(maxMicros,elapsedMicros,
                                                        std::memory_order_relaxed)) { }
+        lastCallbackNanos.store(finished.tv_sec*1000000000LL+finished.tv_nsec,std::memory_order_relaxed);
         callbackFrames.store(frames,std::memory_order_relaxed);
         return oboe::DataCallbackResult::Continue;
     }
@@ -184,9 +189,7 @@ oboe::Result openOutputStream(jint deviceId, oboe::SharingMode sharingMode, int 
 }
 }
 
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_classickeys_classicplayer_PolySynthEngine_nativeStartOutput(JNIEnv*,jclass,jint deviceId,jint bufferFrames,jint sampleRateMode) {
-    std::lock_guard<std::mutex> lock(outputMutex);
+static bool startOutputAttempt(jint deviceId,jint bufferFrames,jint sampleRateMode) {
     closeOutput();
     const int mode=std::clamp(static_cast<int>(sampleRateMode),0,2);
     auto nextCallback=std::make_shared<OutputCallback>(mode);
@@ -240,6 +243,23 @@ Java_com_classickeys_classicplayer_PolySynthEngine_nativeStartOutput(JNIEnv*,jcl
     return JNI_TRUE;
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_classickeys_classicplayer_PolySynthEngine_nativeStartOutput(JNIEnv*,jclass,jint deviceId,jint bufferFrames,jint sampleRateMode) {
+    std::lock_guard<std::mutex> lock(outputMutex);
+    // One initial open plus at most three retries. A route's single-burst floor is legitimate.
+    for(int attempt=0;attempt<4;++attempt){
+        const bool opened=startOutputAttempt(deviceId,bufferFrames,sampleRateMode);
+        const int burst=stream?std::max(1,stream->getFramesPerBurst()):1;
+        const int expected=((std::max(1,(int)bufferFrames)+burst-1)/burst)*burst;
+        const bool degraded=opened&&(stream->getPerformanceMode()!=oboe::PerformanceMode::LowLatency||stream->getBufferSizeInFrames()>expected+burst);
+        __android_log_print(ANDROID_LOG_INFO,"ClassicAudio","open attempt=%d ok=%d device=%d requested=%d effective=%d burst=%d performance=%d",attempt,opened,deviceId,bufferFrames,stream?stream->getBufferSizeInFrames():0,burst,stream?(int)stream->getPerformanceMode():0);
+        if(opened&&!degraded)return JNI_TRUE;
+        if(attempt==3)return opened?JNI_TRUE:JNI_FALSE; // keep a usable compatibility route
+        closeOutput();std::this_thread::sleep_for(std::chrono::milliseconds(120));
+    }
+    return JNI_FALSE;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_classickeys_classicplayer_PolySynthEngine_nativeSetOutputDefaults(JNIEnv*,jclass,jint rate,jint burst) {
     // Keep Oboe's defaults aligned with the actual native renderer, rather than
@@ -259,7 +279,7 @@ Java_com_classickeys_classicplayer_PolySynthEngine_nativeOutputInfo(JNIEnv* env,
     // rate, effective buffer, burst, device, API, performance, sharing, underruns, error,
     // lock contentions, buffer capacity, latest callback duration in micros,
     // callback frame count, and peak callback duration since this stream opened.
-    jint values[14]={};
+    jint values[15]={};values[14]=-1;
     if(stream){
         const auto xruns=stream->getXRunCount();
         values[0]=stream->getSampleRate();values[1]=stream->getBufferSizeInFrames();
@@ -271,12 +291,15 @@ Java_com_classickeys_classicplayer_PolySynthEngine_nativeOutputInfo(JNIEnv* env,
         values[9]=callback?callback->contentions.load():0;
         values[10]=stream->getBufferCapacityInFrames();
         if(callback){
+            timespec now{};clock_gettime(CLOCK_MONOTONIC,&now);
+            const auto last=callback->lastCallbackNanos.load(std::memory_order_relaxed);
+            values[14]=last?static_cast<int>(std::min<int64_t>(2147483647,(now.tv_sec*1000000000LL+now.tv_nsec-last)/1000000)):-1;
             values[11]=callback->callbackMicros.load(std::memory_order_relaxed);
             values[12]=callback->callbackFrames.load(std::memory_order_relaxed);
             values[13]=callback->maxCallbackMicros.load(std::memory_order_relaxed);
         }
     }
-    auto result=env->NewIntArray(14);if(result)env->SetIntArrayRegion(result,0,14,values);return result;
+    auto result=env->NewIntArray(15);if(result)env->SetIntArrayRegion(result,0,15,values);return result;
 }
 
 extern "C" JNIEXPORT jdouble JNICALL

@@ -27,12 +27,40 @@ final class PolySynthEngine {
     // The synth itself remains at 44.1 kHz in all modes.
     private volatile int sampleRateMode = 0;
     private Thread outputMonitor;
+    private final android.os.Handler recoveryHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private volatile boolean outputWanted,settlingChecked;
+    private volatile int recoveryAttempts;
+    private volatile boolean settlingRecovery;
+    private boolean automaticRecovery;
+    private final Runnable recoverOutput=()->{
+        synchronized(this){
+            if(!outputWanted||(!settlingRecovery&&recoveryAttempts>=3))return;
+            boolean settling=settlingRecovery;settlingRecovery=false;
+            if(!settling)recoveryAttempts++;
+            android.util.Log.w("ClassicAudio","Automatic reopen "+recoveryAttempts+" settling="+settling+" buffer="+bufferFrames);
+            automaticRecovery=true;
+            try{stop();nativeAllNotesOff();start();}finally{automaticRecovery=false;}
+        }
+    };
+    synchronized void reopenForRouteChange(){
+        if(!outputWanted)return;
+        recoveryAttempts=0;recoveryHandler.removeCallbacks(recoverOutput);
+        recoveryHandler.postDelayed(recoverOutput,180);
+    }
+    private void requestRecovery(){recoveryHandler.removeCallbacks(recoverOutput);recoveryHandler.postDelayed(recoverOutput,180);}
+    private boolean excessiveLatency(int effective,int burst,double measured){
+        int expected=((bufferFrames+Math.max(1,burst)-1)/Math.max(1,burst))*Math.max(1,burst);
+        return effective>expected+Math.max(1,burst)||measured>1000.0*(expected+2*Math.max(1,burst))/RATE+8;
+    }
+
     // Experimental direct USB driver (see UsbDirectAudio). Wanted = the user's choice; Active = running now.
     private Context appContext;
     private final UsbDirectAudio usbDirect=new UsbDirectAudio();
     private volatile boolean usbDirectWanted,usbDirectActive,usbDirectFallingBack;
     private volatile String usbDirectMessage="";
     private AudioManager audioManager;
+    private int hardwareBurst=FRAMES;
+    private volatile long lastTrackWrite;
     private volatile int renderPeakMicros;
     private volatile int renderSlowBlocks;
     private volatile int renderMeasuredBlocks;
@@ -43,7 +71,7 @@ final class PolySynthEngine {
         audioManager=(AudioManager)context.getSystemService(Context.AUDIO_SERVICE);
         if(audioManager!=null)try {
             int burst=Integer.parseInt(audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER));
-            nativeSetOutputDefaults(RATE,burst);
+            hardwareBurst=Math.max(1,burst);nativeSetOutputDefaults(RATE,burst);
         }catch(NumberFormatException ignored){ }
     }
 
@@ -195,8 +223,8 @@ final class PolySynthEngine {
     private static native boolean nativeLoadDx7(int layer, String absolutePath);
     private static native String nativeNordLoadInfo();
     String nordLoadInfo() { return nativeNordLoadInfo(); }
-    private static native String nativeLoadNord(int layer, String absolutePath, long decodedBudgetBytes, boolean finitePiano);
-    private static native String nativeLoadNsmp(int layer, String absolutePath, long decodedBudgetBytes);
+    private static native String nativeLoadNord(int layer, String absolutePath, long decodedBudgetBytes, boolean finitePiano,int request);
+    private static native String nativeLoadNsmp(int layer, String absolutePath, long decodedBudgetBytes,int request);
     private static native String nativeNsmpLoadInfo();
     private static native void nativeLoadNsmpTestTone(int layer);
     private static native void nativeSetNordEqMode(int layer, int mode);
@@ -260,6 +288,11 @@ final class PolySynthEngine {
     private static native int[] nativeOutputInfo();
     private static native int[] nativeMidiQueueDiagnostics();
     private static native double nativeOutputLatency();
+    private static native boolean nativeActivateElectricPiano(int layer,int request);
+    private static native void nativeElectricPianoControls(int layer,float[] controls);
+    boolean activateElectricPiano(int layer){return nativeActivateElectricPiano(layer,beginLayerLoad(layer));}
+    boolean activateElectricPiano(int layer,int request){return nativeActivateElectricPiano(layer,request);}
+    void setElectricPianoControls(int layer,float[] controls){nativeElectricPianoControls(layer,controls);}
     private static native void nativeSetOutputDefaults(int sampleRate,int framesPerBurst);
     int activeVoices(int layer) { return nativeActiveVoices(layer); }
     int voiceBudget(int layer) { return nativeVoiceBudget(layer); }
@@ -269,8 +302,9 @@ final class PolySynthEngine {
 
     synchronized void start() {
         if (running) return;
+        if(!automaticRecovery)recoveryAttempts=0;
         stop();
-        outputError="";
+        outputWanted=true;outputError="";
         if(usbDirectWanted&&appContext!=null){
             android.hardware.usb.UsbDevice device=UsbDirectAudio.findCandidate((android.hardware.usb.UsbManager)appContext.getSystemService(Context.USB_SERVICE));
             String error=usbDirect.open(appContext,device,Math.max(4,bufferFrames*1000/RATE));
@@ -284,7 +318,7 @@ final class PolySynthEngine {
         }
         // Keep the stable v0.3.4 AudioTrack MEDIA route as the default. In
         // the explicit Oboe experiment, fall back only if native output fails.
-        track = createTrack();
+        try{track=createTrack();}catch(RuntimeException e){android.util.Log.w("ClassicAudio","AudioTrack open failed",e);track=null;}
         if(track==null){
             // Retain Oboe as a compatibility fallback for devices where the
             // framework cannot initialize AudioTrack in the requested format.
@@ -294,7 +328,7 @@ final class PolySynthEngine {
                 outputMonitor.start();return;
             }
             outputError=preferredDevice==null?"Falha ao abrir saída de áudio":"Interface de áudio indisponível";
-            return;
+            requestRecovery();return;
         }
         nativeOutputActive=false;
         outputError="";
@@ -302,7 +336,9 @@ final class PolySynthEngine {
         running = true;
         renderThread = new Thread(this::render, "classic-sf2-audio");
         renderThread.setPriority(Thread.MAX_PRIORITY);
+        lastTrackWrite=android.os.SystemClock.uptimeMillis();
         renderThread.start();
+        outputMonitor=new Thread(this::monitorOutput,"classic-output-monitor");outputMonitor.start();
     }
 
     private AudioTrack createTrack() {
@@ -337,10 +373,12 @@ final class PolySynthEngine {
             if(appliedFrames<0)android.util.Log.w("ClassicAudio",
                 "AudioTrack rejected buffer request "+bufferFrames+" frames (error "+appliedFrames+")");
         }
+        android.util.Log.i("ClassicAudio","AudioTrack open requested="+bufferFrames+" effective="+(Build.VERSION.SDK_INT>=24?result.getBufferSizeInFrames():-1)+" burst="+hardwareBurst+" performance="+(Build.VERSION.SDK_INT>=26?result.getPerformanceMode():-1));
         return result;
     }
 
     synchronized void stop() {
+        outputWanted=false;settlingRecovery=false;recoveryHandler.removeCallbacks(recoverOutput);
         running = false;
         boolean interrupted=false;
         if(outputMonitor!=null){
@@ -363,11 +401,17 @@ final class PolySynthEngine {
     boolean loadLayer(int layer, String absolutePath) { return absolutePath != null && nativeLoadLayer(layer, absolutePath); }
     boolean loadDx7(int layer, String absolutePath) { return absolutePath != null && nativeLoadDx7(layer, absolutePath); }
     String loadNord(int layer, String path, long decodedBudgetBytes, boolean finitePiano) {
-        return path == null ? "Arquivo NPNO indisponível" : nativeLoadNord(layer, path, decodedBudgetBytes, finitePiano);
+        return path == null ? "Arquivo NPNO indisponível" : nativeLoadNord(layer, path, decodedBudgetBytes, finitePiano,beginLayerLoad(layer));
     }
     String loadNsmp(int layer, String path, long decodedBudgetBytes) {
-        return path == null ? "Arquivo NSMP indisponível" : nativeLoadNsmp(layer, path, decodedBudgetBytes);
+        return path == null ? "Arquivo NSMP indisponível" : nativeLoadNsmp(layer, path, decodedBudgetBytes,beginLayerLoad(layer));
     }
+    private static native int nativeBeginLayerLoad(int layer);
+    private static native boolean nativeLayerLoadCurrent(int layer,int request);
+    int beginLayerLoad(int layer){return nativeBeginLayerLoad(layer);}
+    boolean layerLoadCurrent(int layer,int request){return nativeLayerLoadCurrent(layer,request);}
+    String loadNord(int layer,String path,long budget,boolean finite,int request){return nativeLoadNord(layer,path,budget,finite,request);}
+    String loadNsmp(int layer,String path,long budget,int request){return nativeLoadNsmp(layer,path,budget,request);}
     String nsmpLoadInfo() { return nativeNsmpLoadInfo(); }
     /** Generated looping sine instrument for the instrumented regression test. */
     void loadNsmpTestTone(int layer) { nativeLoadNsmpTestTone(layer); }
@@ -408,6 +452,7 @@ final class PolySynthEngine {
     String presetName(int layer, int preset) { return nativePresetName(layer, preset); }
     boolean setPreset(int layer, int preset) { return nativeSetPreset(layer, preset); }
     synchronized boolean setPreferredDevice(AudioDeviceInfo device) {
+        if(running&&((preferredDevice==null&&device==null)||(preferredDevice!=null&&device!=null&&preferredDevice.getId()==device.getId())))return true;
         if(nativeOutputActive){
             if(preferredDevice!=null&&device!=null&&preferredDevice.getId()==device.getId())return true;
             AudioDeviceInfo previous=preferredDevice;
@@ -421,7 +466,10 @@ final class PolySynthEngine {
         preferredDevice=device;
         AudioTrack current=track;
         try{
-            if(current==null){preferredDevice=previous;return false;}
+            if(current==null){
+                if(outputWanted&&!running){recoveryAttempts=0;start();return running;}
+                return true; // retain a fresh device ID for the next start/reconnect
+            }
             if(current.setPreferredDevice(device)){
                 if(Build.VERSION.SDK_INT>=24)current.setBufferSizeInFrames(bufferFrames);
                 return true;
@@ -462,26 +510,36 @@ final class PolySynthEngine {
     void close() { stop(); nativeUnloadAll(); }
 
     private void monitorOutput() {
+        long opened=android.os.SystemClock.uptimeMillis(),stable=0;
         try {
             while(running){
-                Thread.sleep(100);
-                if(!running)break;
-                int error=nativeOutputInfo()[8];
-                if(error==0)continue;
-                // Recovery is outside the real-time callback. stop() joins
-                // this monitor before closing/replacing its stream.
-                android.util.Log.w("ClassicAudio","Native output disconnected: "+error);
-                nativeStopOutput();
-                if(!running)break;
-                int id=preferredDevice==null?0:preferredDevice.getId();
-                if(!nativeStartOutput(id,bufferFrames,sampleRateMode)){
-                    // Keep an explicitly selected USB keyboard/interface as
-                    // the route; never silently jump back to the tablet.
-                    outputError=preferredDevice==null?"Saída desconectada":"Interface USB desconectada";
-                    nativeOutputActive=false;running=false;break;
+                Thread.sleep(100);if(!running)break;
+                if(!nativeOutputActive){
+                    long now=android.os.SystemClock.uptimeMillis();AudioTrack current=track;
+                    if(current==null||now-lastTrackWrite>1000){if(now-opened>2000)recoveryAttempts=0;requestRecovery();break;}
+                    if(now-opened>=400&&recoveryAttempts<3&&Build.VERSION.SDK_INT>=26&&
+                            (current.getPerformanceMode()!=AudioTrack.PERFORMANCE_MODE_LOW_LATENCY||excessiveLatency(current.getBufferSizeInFrames(),hardwareBurst,-1))){requestRecovery();break;}
+                    if(!settlingChecked&&now-opened>=1000){
+                        settlingChecked=true;
+                        if(Build.VERSION.SDK_INT>=24&&excessiveLatency(current.getBufferSizeInFrames(),hardwareBurst,-1)){settlingRecovery=true;requestRecovery();break;}
+                    }
+                    continue;
+                }
+                int[] info=nativeOutputInfo();long now=android.os.SystemClock.uptimeMillis();
+                boolean dead=now-opened>1000&&(info.length<15||info[14]<0||info[14]>750);
+                if(info[8]!=0||dead){
+                    if(stable>0&&now-stable>2000)recoveryAttempts=0;
+                    android.util.Log.w("ClassicAudio","Recover error="+info[8]+" dead="+dead);
+                    requestRecovery();break;
+                }
+                if(info[12]>0&&stable==0)stable=now;
+                if(!settlingChecked&&stable>0&&now-stable>=1000){
+                    settlingChecked=true;
+                    if(excessiveLatency(info[1],info[2],nativeOutputLatency())){settlingRecovery=true;requestRecovery();break;}
                 }
             }
         } catch(InterruptedException ignored){ }
+        catch(RuntimeException e){android.util.Log.w("ClassicAudio","Output monitor failed",e);if(outputWanted)requestRecovery();}
     }
 
     private void render() {
@@ -518,6 +576,7 @@ final class PolySynthEngine {
                         current=createTrack();track=current;current.play();
                         break;
                     }
+                    lastTrackWrite=android.os.SystemClock.uptimeMillis();
                     failures=0;
                     offset += written;
                 }
@@ -529,6 +588,7 @@ final class PolySynthEngine {
             running=false;
             if(current!=null)current.release();
             track=null;
+            if(outputWanted)requestRecovery();
         }
     }
 }

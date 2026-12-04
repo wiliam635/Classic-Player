@@ -11,7 +11,15 @@ import java.util.Locale;
 /** Enumerates Android output routes and identifies USB audio endpoints. */
 final class AudioOutputManager {
     private final AudioManager audio;
-    AudioOutputManager(Context context) { audio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE); }
+    private String observedOutputs;
+    AudioOutputManager(Context context) { audio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);observedOutputs=outputIdentity(); }
+    private String outputIdentity(){
+        if(audio==null)return "";List<String> ids=new ArrayList<>();
+        for(AudioDeviceInfo d:audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS))ids.add(d.getId()+":"+d.getType());
+        java.util.Collections.sort(ids);return ids.toString();
+    }
+    boolean outputsChanged(){String next=outputIdentity();boolean changed=!next.equals(observedOutputs);observedOutputs=next;return changed;}
+
     List<String> outputs() {
         List<String> result = new ArrayList<>();
         if (audio == null) return result;

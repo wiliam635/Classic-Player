@@ -127,4 +127,35 @@ public class MidiLearnRegressionTest {
         assertEquals(0f,MidiLearnMapping.normalizedValue(-1),0f);
         assertEquals(1f,MidiLearnMapping.normalizedValue(128),0f);
     }
+    @Test public void velocityPrefixBytesDoNotCorruptTheFollowingCasioNotes() {
+        accept(new byte[]{(byte)0xb2,88,127,(byte)0x92,60,100,(byte)0xb2,88,0,(byte)0x82,60,0},1);
+        assertEquals(4,messages.size());
+        assertEquals(0x92,messages.get(1).status);assertEquals(60,messages.get(1).data1);assertEquals(100,messages.get(1).data2);
+        assertEquals(0x82,messages.get(3).status);assertEquals(60,messages.get(3).data1);
+    }
+
+    @Test public void velocityPrefixNeverConsumesAnyActiveLearnOrTouchesTheHud() throws Exception {
+        // No attached Context or screen: touching learn/preferences/HUD would fail immediately.
+        // A real engine ensures the test cannot pass via the null-engine guard.
+        MainActivity[] holder=new MainActivity[1];
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(()->holder[0]=new MainActivity());
+        MainActivity activity=holder[0];PolySynthEngine engine=new PolySynthEngine();
+        java.lang.reflect.Field audio=MainActivity.class.getDeclaredField("audioEngine");audio.setAccessible(true);audio.set(activity,engine);
+        String[] targets={"pendingLearnTarget","pendingLayerLearn","pendingLayerLearnTarget","pendingPadCcLearn","pendingTransposeLearn"};
+        for(String name:targets){java.lang.reflect.Field f=MainActivity.class.getDeclaredField(name);f.setAccessible(true);f.setInt(activity,0);}
+        java.lang.reflect.Method receive=MainActivity.class.getDeclaredMethod("processMidiMessage",int.class,int.class,int.class,int.class);receive.setAccessible(true);
+        int queued=engine.midiQueueDiagnostics()[0];
+        for(int value=0;value<128;value++)receive.invoke(activity,0xb0,4,88,value);
+        assertEquals("CC88 must not reach audioEngine.control",queued,engine.midiQueueDiagnostics()[0]);
+        for(String name:targets){java.lang.reflect.Field f=MainActivity.class.getDeclaredField(name);f.setAccessible(true);assertEquals(name,0,f.getInt(activity));}
+        java.lang.reflect.Field capture=MainActivity.class.getDeclaredField("midiLearnCandidates");capture.setAccessible(true);
+        assertTrue(((java.util.Map<?,?>)capture.get(activity)).isEmpty());engine.close();
+    }
+
+    @Test public void previousAndNextHaveIndependentPersistentLearnTargets() {
+        MidiLearnMapping.save(preferences,2,5,80,3);MidiLearnMapping.save(preferences,2,6,81,3);
+        assertTrue(MidiLearnMapping.load(preferences,2,5).matches(80,3));
+        assertFalse(MidiLearnMapping.load(preferences,2,6).matches(80,3));
+        MidiLearnMapping.clear(preferences,2,5);assertTrue(MidiLearnMapping.load(preferences,2,6).matches(81,3));
+    }
 }

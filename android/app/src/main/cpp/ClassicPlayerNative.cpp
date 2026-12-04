@@ -23,6 +23,10 @@
 #include "porta.h"
 #include "NordPianoEngine.h"
 #include "NsmpEngine.h"
+#include "ep/ElectricPiano.h"
+#include "ep/Presets.h"
+#include "ep/OutputStage.h"
+#include "PeakCeiling.h"
 
 namespace
 {
@@ -39,8 +43,19 @@ constexpr int kHammondVibratoFrames = 1024; // > 10 ms up to 96 kHz
 constexpr float kHammondOutputCalibration = 3.25f;
 
 std::array<tsf*, kLayerCount> fonts {};
-enum class EngineType : int { empty = 0, sf2 = 1, dx7 = 2, analog = 3, hammond = 4, nord = 7, nsmp = 8 };
+enum class EngineType : int { empty = 0, sf2 = 1, dx7 = 2, analog = 3, hammond = 4, nord = 7, nsmp = 8, electricPiano = 9 };
 std::array<EngineType, kLayerCount> engineTypes {};
+std::array<std::atomic<int>,kLayerCount> loadRequests{};
+struct ElectricPianoLayer {
+    ep::ElectricPiano piano;
+    ep::Controls controls=ep::factoryPresets[0], smooth=ep::factoryPresets[0];
+    std::array<float,16> volume{},expression{};
+    float tone=0;double phase=0;
+    ElectricPianoLayer(){volume.fill(1);expression.fill(1);}
+};
+std::array<std::unique_ptr<ElectricPianoLayer>,kLayerCount> epLayers{};
+PeakCeiling peakCeiling;
+
 std::array<nord_android::Layer,kLayerCount> nordLayers {};
 std::array<nsmp_android::Layer,kLayerCount> nsmpLayers {};
 // Audition SoundFonts without layer processing or envelope overrides.
@@ -403,11 +418,12 @@ std::array<int,kLayerCount> calculateLayerVoiceBudgets(
             const int fairShare=base+(ordinal<remainder?1:0);
             ++ordinal;
             const bool limited=type==EngineType::dx7||type==EngineType::analog||type==EngineType::hammond;
-            if(limited&&fairShare>kLowPolyphonyEngineLimit){
-                budgets[li]=kLowPolyphonyEngineLimit;
+            const int ceiling=type==EngineType::electricPiano?64:(limited?kLowPolyphonyEngineLimit:kMaximumPolyphony);
+            if(fairShare>ceiling){
+                budgets[li]=ceiling;
                 eligible[li]=false;
                 --eligibleLayers;
-                remainingVoices-=kLowPolyphonyEngineLimit;
+                remainingVoices-=ceiling;
                 cappedAny=true;
             }
         }
@@ -435,6 +451,7 @@ void distributeLayerVoiceBudgets()
         const auto li=(size_t)layer;
         int budget=budgets[li];
         if(layerPolyphonyCap[li]>0)budget=std::min(budget,layerPolyphonyCap[li]);
+        if(engineTypes[li]==EngineType::electricPiano){budget=std::min(budget,64);if(epLayers[li])epLayers[li]->piano.setVoiceLimit(budget);}
         if(engineTypes[li]==EngineType::empty){layerVoiceBudgets[li]=0;continue;}
         int effectiveBudget=budget;
         if(engineTypes[li]==EngineType::dx7){
@@ -603,6 +620,7 @@ void releaseLayer(const int layer)
         tsf_close(fonts[(size_t) layer]);
         fonts[(size_t) layer] = nullptr;
     }
+    epLayers[(size_t)layer].reset();
     clearDxLayer(layer);
     analogLayers[(size_t)layer]={};
     hammondLayers[(size_t)layer]={};
@@ -618,6 +636,7 @@ void sendAllNotesOff()
     for(auto& channel:physicalKeys)channel.fill(false);
     for(auto& layer:routedNotes)for(auto& channel:layer)channel.fill(0);
     for (int layer=0;layer<kLayerCount;++layer) {
+        if(epLayers[(size_t)layer])epLayers[(size_t)layer]->piano.reset();
         if(fonts[(size_t)layer]!=nullptr)for(int ch=0;ch<16;++ch){tsf_channel_set_sustain(fonts[(size_t)layer],ch,0);tsf_channel_note_off_all(fonts[(size_t)layer],ch);}
         for(auto& voice:dxLayers[(size_t)layer].voices)if(voice.active&&voice.synth){voice.synth->keyup();voice.released=true;}
         // Panic must be immediate; a lost MIDI note-off must never leave an
@@ -698,7 +717,7 @@ Java_com_classickeys_classicplayer_PolySynthEngine_nativeLoadLayer(
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_classickeys_classicplayer_PolySynthEngine_nativeLoadNord(
-        JNIEnv* env,jclass,jint layer,jstring path,jlong budget,jboolean finitePiano)
+        JNIEnv* env,jclass,jint layer,jstring path,jlong budget,jboolean finitePiano,jint request)
 {
     if(layer<0||layer>=kLayerCount||path==nullptr||budget<=0)
         return env->NewStringUTF("Layer, caminho ou memória NPNO inválidos");
@@ -711,6 +730,7 @@ Java_com_classickeys_classicplayer_PolySynthEngine_nativeLoadNord(
         if(!nord_android::load(file,(size_t)budget,*instrument,error))
             return env->NewStringUTF(error.c_str());
         std::lock_guard<std::mutex> lock(synthMutex);
+        if(loadRequests[(size_t)layer].load()!=request)return env->NewStringUTF("Pedido substituído");
         releaseLayer(layer);
         auto& nord=nordLayers[(size_t)layer];
         nord.instrument=std::move(instrument);
@@ -731,7 +751,7 @@ Java_com_classickeys_classicplayer_PolySynthEngine_nativeLoadNord(
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_classickeys_classicplayer_PolySynthEngine_nativeLoadNsmp(
-        JNIEnv* env,jclass,jint layer,jstring path,jlong budget)
+        JNIEnv* env,jclass,jint layer,jstring path,jlong budget,jint request)
 {
     if(layer<0||layer>=kLayerCount||path==nullptr||budget<=0)
         return env->NewStringUTF("Layer, caminho ou memória NSMP inválidos");
@@ -744,6 +764,7 @@ Java_com_classickeys_classicplayer_PolySynthEngine_nativeLoadNsmp(
         if(!nsmp_android::load(file,(std::uint64_t)budget,instrument,error))
             return env->NewStringUTF(error.c_str());
         std::lock_guard<std::mutex> lock(synthMutex);
+        if(loadRequests[(size_t)layer].load()!=request)return env->NewStringUTF("Pedido substituído");
         releaseLayer(layer);
         nsmpLayers[(size_t)layer].instrument=std::move(instrument);
         // Desktop defaults for a sample layer: 5 ms attack, Release 30 (300 ms).
@@ -1047,17 +1068,17 @@ Java_com_classickeys_classicplayer_PolySynthEngine_nativeUnloadAll(JNIEnv*, jcla
         midiQueueRead=midiQueueWrite=midiQueueCount=0;
         publishMidiQueueDepth();
     }
-    for (int layer = 0; layer < kLayerCount; ++layer) releaseLayer(layer);
+    for (int layer = 0; layer < kLayerCount; ++layer){++loadRequests[(size_t)layer];releaseLayer(layer);}
     distributeLayerVoiceBudgets();
     layerPeaks.fill(0.0f);
     for(auto& peak:publishedLayerPeaks)peak.store(0.0f,std::memory_order_relaxed);
-    masterPeak = 0.0f;
+    masterPeak = 0.0f;peakCeiling.reset();
     publishedMasterPeak.store(0.0f,std::memory_order_relaxed);
 }
 extern "C" JNIEXPORT void JNICALL
 Java_com_classickeys_classicplayer_PolySynthEngine_nativeClearLayer(JNIEnv*,jclass,jint layer)
 {
-    if(layer<0||layer>=kLayerCount)return;std::lock_guard<std::mutex> lock(synthMutex);releaseLayer(layer);distributeLayerVoiceBudgets();
+    if(layer<0||layer>=kLayerCount)return;++loadRequests[(size_t)layer];std::lock_guard<std::mutex> lock(synthMutex);releaseLayer(layer);distributeLayerVoiceBudgets();
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -1089,6 +1110,7 @@ Java_com_classickeys_classicplayer_PolySynthEngine_nativeSetLayerRouting(JNIEnv*
     layerOctave[i]=std::clamp((int)octave,-4,4);layerLowNote[i]=std::clamp((int)low,0,127);
     layerHighNote[i]=std::clamp((int)high,layerLowNote[i],127);layerVelocityCurve[i]=std::clamp((int)velocityCurve,0,4);
     layerSustainEnabled[i]=sustain==JNI_TRUE;layerMidiMode[i]=std::clamp((int)mode,0,2);
+    if(!layerSustainEnabled[i]&&epLayers[i])for(int ch=0;ch<16;++ch)epLayers[i]->piano.sustain(false,ch);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -1322,6 +1344,7 @@ static void applyNoteOn(jint note, jint velocity, jint midiChannel)
                 if(old.active&&old.synth){old.synth->keyup();old.released=true;}
                 old.active=false;old.note=-1;old.read=N;
             }
+            if(epLayers[li])epLayers[li]->piano.allNotesOff(midiChannel,true);
             for(auto& old:hammondLayers[li].voices)old={};
             for(auto& old:nordLayers[li].voices)old={};
             for(auto& old:nsmpLayers[li].voices)old={};
@@ -1347,6 +1370,12 @@ static void applyNoteOn(jint note, jint velocity, jint midiChannel)
             target->active=true; target->note=routedNote; target->channel=midiChannel; target->read=N; target->samples.fill(0); target->released=false; target->decayGain=1.0f; target->age=0; target->fading=false; target->fadeGain=1.0f; target->attackGain=layerAttack[li]>0.0005f?0.0f:1.0f; target->releaseGain=1.0f;
             if(!target->synth){target->active=false;continue;}
             target->synth->init(dx.patches[(size_t)dx.selected].data(),routedNote,routedVelocity,1,&controllers);
+        }
+        else if(engineTypes[li]==EngineType::electricPiano&&epLayers[li]) {
+            auto& e=*epLayers[li];
+            e.piano.sustain(layerSustainEnabled[li]&&sustainDown[(size_t)midiChannel],midiChannel);
+            e.piano.setRelease(std::pow(4.0,2*e.controls[1]-1)*std::max(.1,(double)layerRelease[li]/.2));
+            e.piano.noteOn(routedNote,routedVelocity/127.0f,midiChannel);
         }
         else if(engineTypes[li]==EngineType::nsmp) {
             nsmp_android::noteOn(nsmpLayers[li],routedNote,routedVelocity,midiChannel,
@@ -1446,6 +1475,10 @@ static void applyNoteOff(jint note, jint midiChannel)
             routedNotes[li][(size_t)midiChannel][(size_t)note]=0;
             continue;
         }
+        if(type==EngineType::electricPiano&&epLayers[li]){
+            epLayers[li]->piano.noteOff(routedNote,midiChannel);
+            routedNotes[li][(size_t)midiChannel][(size_t)note]=0;continue;
+        }
         if(layerSustainEnabled[li]&&sustainDown[(size_t)midiChannel]){
             if(type==EngineType::nord)
                 nord_android::noteOff(nordLayers[li],routedNote,midiChannel,true,layerRelease[li]);
@@ -1487,7 +1520,19 @@ Java_com_classickeys_classicplayer_PolySynthEngine_nativeNoteOff(JNIEnv*,jclass,
 
 static void applyControl(jint controller, jint value, jint midiChannel)
 {
-    if(midiChannel<0||midiChannel>15)return;
+    if(midiChannel<0||midiChannel>15||controller==88)return;
+    for(int layer=0;layer<kLayerCount;++layer){
+        const auto li=(size_t)layer;
+        if(engineTypes[li]!=EngineType::electricPiano||!epLayers[li]||(layerMidiChannel[li]>=0&&layerMidiChannel[li]!=midiChannel))continue;
+        auto& e=*epLayers[li];const int cc=controller&127;const float v=(value&127)/127.0f;
+        if(cc==1&&layerModulationEnabled[li])e.controls[5]=v;
+        if(cc==7)e.volume[(size_t)midiChannel]=v;
+        if(cc==11)e.expression[(size_t)midiChannel]=v;
+        if(cc==7||cc==11)e.piano.setChannelGain(midiChannel,e.volume[(size_t)midiChannel]*e.expression[(size_t)midiChannel]);
+        if(cc==64)e.piano.sustain(layerSustainEnabled[li]&&(((value&127)>=64)!=sustainInverted.load(std::memory_order_relaxed)),midiChannel);
+        if(cc==120||cc==123){e.piano.allNotesOff(midiChannel,cc==120);routedNotes[li][(size_t)midiChannel].fill(0);}
+        if(cc==121){e.volume[(size_t)midiChannel]=e.expression[(size_t)midiChannel]=1;e.piano.setChannelGain(midiChannel,1);e.piano.sustain(false,midiChannel);e.piano.pitchBend(midiChannel,8192);}
+    }
     if((controller&0x7f)==1){
         const float wheel=std::clamp((float)(value&0x7f)/127.0f,0.0f,1.0f);
         for(int layer=0;layer<kLayerCount;++layer){
@@ -1597,6 +1642,7 @@ static void applyMidiCommand(const MidiCommand& command)
         case MidiCommandType::PitchBend:
             for(int layer=0;layer<kLayerCount;++layer){
                 const auto li=(size_t)layer;
+                if(engineTypes[li]==EngineType::electricPiano&&epLayers[li]&&(layerMidiChannel[li]<0||layerMidiChannel[li]==command.channel))epLayers[li]->piano.pitchBend(command.channel,command.value1);
                 if(engineTypes[li]!=EngineType::nord||(layerMidiChannel[li]>=0&&layerMidiChannel[li]!=command.channel))continue;
                 nord_android::pitchBend(nordLayers[li],command.channel,command.value1);
             }
@@ -1614,6 +1660,7 @@ Java_com_classickeys_classicplayer_PolySynthEngine_nativeActiveVoices(JNIEnv*,jc
     if(engineTypes[layer]==EngineType::dx7)for(auto& voice:dxLayers[layer].voices)if(voice.active)++count;
     if(engineTypes[layer]==EngineType::analog)for(auto& voice:analogLayers[layer].voices)if(voice.active)++count;
     if(engineTypes[layer]==EngineType::hammond)for(auto& voice:hammondLayers[layer].voices)if(voice.active)++count;
+    if(engineTypes[layer]==EngineType::electricPiano&&epLayers[layer])return epLayers[layer]->piano.activeVoices();
     if(engineTypes[layer]==EngineType::nord)return nord_android::activeVoices(nordLayers[(size_t)layer]);
     if(engineTypes[layer]==EngineType::nsmp)return nsmp_android::activeVoices(nsmpLayers[(size_t)layer]);
     return count;
@@ -1692,6 +1739,7 @@ static bool renderClassicPlayerPcmImpl(int16_t* output,int frames,bool realtime)
             else{
                 if(silentSamples[li]==0){
                     // Start of the silence: release what is sounding so the tails end inside the grace window.
+                    if(epLayers[li])epLayers[li]->piano.reset();
                     if(font!=nullptr)tsf_note_off_all(font);
                     for(auto& old:nordLayers[li].voices)old={};
                     for(auto& old:nsmpLayers[li].voices)old={};
@@ -1709,6 +1757,20 @@ static bool renderClassicPlayerPcmImpl(int16_t* output,int frames,bool realtime)
         const bool originalSf2=engineTypes[li]==EngineType::sf2&&sf2OriginalSound[li];
         std::memset(scratch.data(), 0, (size_t) samples * sizeof(float));
         if(engineTypes[(size_t)layer]==EngineType::sf2 && font!=nullptr) tsf_render_float(font, scratch.data(), frames, TSF_FALSE);
+        else if(engineTypes[li]==EngineType::electricPiano&&epLayers[li]){
+            auto& e=*epLayers[li];const float smoothing=1.0f-std::exp(-1.0f/(.02f*kSampleRate));
+            e.piano.setRelease(std::pow(4.0,2*e.controls[1]-1)*std::max(.1,(double)layerRelease[li]/.2));
+            for(int frame=0;frame<frames;++frame){
+                for(size_t k=0;k<6;++k)e.smooth[k]+=(e.controls[k]-e.smooth[k])*smoothing;
+                float x=0;e.piano.process(&x,1);x*=ep::outputCalibration;
+                const float drive=e.smooth[3];if(drive>0)x=std::tanh(x*(1+4*drive))/(1+2*drive);
+                const float a=1.0f-std::exp(-6.2831853f*(500*std::pow(30.0f,e.smooth[2]))/kSampleRate);
+                e.tone+=a*(x-e.tone);x=e.tone*e.smooth[0];
+                e.phase+=(.5+11.5*e.smooth[4])/kSampleRate;e.phase-=std::floor(e.phase);
+                const float pan=e.smooth[5]*std::sin(e.phase*6.283185307179586);
+                scratch[(size_t)frame*2]=x*(1-pan);scratch[(size_t)frame*2+1]=x*(1+pan);
+            }
+        }
         else if(engineTypes[li]==EngineType::nsmp){
             nsmp_android::render(nsmpLayers[li],scratch.data(),frames,kSampleRate,
                     layerVoiceBudgets[li],layerDecayMs[li],layerSustainPercent[li]);
@@ -2026,7 +2088,7 @@ static bool renderClassicPlayerPcmImpl(int16_t* output,int frames,bool realtime)
             // instead of applying the -3 dB constant-power law for mono synths.
             // TSF supplies stereo in both SF2 modes. Processing must not
             // silently add a -3 dB center-pan attenuation to its dry signal.
-            const bool stereoSf2=engineTypes[li]==EngineType::sf2||engineTypes[li]==EngineType::nord||engineTypes[li]==EngineType::nsmp;
+            const bool stereoSf2=engineTypes[li]==EngineType::electricPiano||engineTypes[li]==EngineType::sf2||engineTypes[li]==EngineType::nord||engineTypes[li]==EngineType::nsmp;
             const float leftPan=stereoSf2?std::min(1.0f,1.0f-pan):(fixedPan?fixedLeft:std::cos((pan+1.0f)*0.7853981634f));
             const float rightPan=stereoSf2?std::min(1.0f,1.0f+pan):(fixedPan?fixedRight:std::sin((pan+1.0f)*0.7853981634f));
             for(int channel=0;channel<2;++channel){
@@ -2063,9 +2125,7 @@ static bool renderClassicPlayerPcmImpl(int16_t* output,int frames,bool realtime)
     if(!reverbRunning&&reverbWasRunning){reverbLeft.clear();reverbRight.clear();}
     reverbWasRunning=reverbRunning;
     for (int sample = 0; sample < samples; ++sample) {
-        // Preserve the summed signal's natural dynamics. Do not apply a soft
-        // limiter here; only saturate at final PCM conversion if the mix truly
-        // exceeds the representable output range.
+        // Finish global effects in float before the final trim and linked peak ceiling.
         int chorusRead = effectCursor + reverbSize - 960 + (sample & 3) * 24;
         while(chorusRead>=reverbSize)chorusRead-=reverbSize;
         const float chorus = reverbBuffer[(size_t)chorusRead];
@@ -2085,10 +2145,13 @@ static bool renderClassicPlayerPcmImpl(int16_t* output,int frames,bool realtime)
         const float effected = dry + wet + (chorus - dry) * chorusMix * 0.22f;
         reverbBuffer[(size_t)effectCursor] = dry;
         if(++effectCursor>=reverbSize)effectCursor=0;
-        clippedThisBlock=clippedThisBlock||effected>1.f||effected< -1.f;
-        const float pcm=std::clamp(effected*32767.0f,-32768.0f,32767.0f);
-        output[sample]=static_cast<short>(pcm);
-        renderedMasterPeak = std::max(renderedMasterPeak, std::abs((float) output[sample]) / 32768.0f);
+        clippedThisBlock=clippedThisBlock||std::abs(effected*1.995262315f)>PeakCeiling::ceiling;
+        mix[(size_t)sample]=effected*1.995262315f; // desktop +6 dB master trim, after all layers/effects
+    }
+    peakCeiling.process(mix.data(),frames,(float)kSampleRate);
+    for(int sample=0;sample<samples;++sample){
+        output[sample]=static_cast<short>(std::clamp(mix[(size_t)sample]*32767.0f,-32768.0f,32767.0f));
+        renderedMasterPeak=std::max(renderedMasterPeak,std::abs(mix[(size_t)sample]));
     }
     if(clippedThisBlock)masterClippedBlocks.fetch_add(1,std::memory_order_relaxed);
     for (int layer = 0; layer < kLayerCount; ++layer) {
@@ -2123,4 +2186,33 @@ extern "C" JNIEXPORT jfloat JNICALL
 Java_com_classickeys_classicplayer_PolySynthEngine_nativeMasterPeak(JNIEnv*, jclass)
 {
     return publishedMasterPeak.load(std::memory_order_relaxed);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_classickeys_classicplayer_PolySynthEngine_nativeActivateElectricPiano(JNIEnv*,jclass,jint layer,jint request){
+    if(layer<0||layer>=kLayerCount)return JNI_FALSE;
+    try{
+    // Construction/EQ fitting is expensive: always prepare off the audio thread and outside synthMutex.
+    auto next=std::make_unique<ElectricPianoLayer>();next->piano.prepare(kSampleRate);
+    std::lock_guard<std::mutex> lock(synthMutex);if(loadRequests[(size_t)layer].load()!=request)return JNI_FALSE;releaseLayer(layer);
+    epLayers[(size_t)layer]=std::move(next);engineTypes[(size_t)layer]=EngineType::electricPiano;
+    layerRelease[(size_t)layer]=0;layerModulationEnabled[(size_t)layer]=true;distributeLayerVoiceBudgets();return JNI_TRUE;
+    }catch(...){return JNI_FALSE;}
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_classickeys_classicplayer_PolySynthEngine_nativeElectricPianoControls(JNIEnv* env,jclass,jint layer,jfloatArray data){
+    if(layer<0||layer>=kLayerCount||!data||env->GetArrayLength(data)<6)return;
+    float values[6];env->GetFloatArrayRegion(data,0,6,values);
+    std::lock_guard<std::mutex> lock(synthMutex);if(!epLayers[(size_t)layer])return;
+    for(size_t i=0;i<6;++i)epLayers[(size_t)layer]->controls[i]=std::isfinite(values[i])?std::clamp(values[i],0.0f,1.0f):0;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_classickeys_classicplayer_PolySynthEngine_nativeBeginLayerLoad(JNIEnv*,jclass,jint layer){
+    if(layer<0||layer>=kLayerCount)return -1;
+    return ++loadRequests[(size_t)layer];
+}
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_classickeys_classicplayer_PolySynthEngine_nativeLayerLoadCurrent(JNIEnv*,jclass,jint layer,jint request){
+    return layer>=0&&layer<kLayerCount&&loadRequests[(size_t)layer].load()==request;
 }
