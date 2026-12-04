@@ -1559,7 +1559,7 @@ public final class MainActivity extends Activity {
         if(files==null)files=new File[0];java.util.Arrays.sort(files,(a,b)->a.getName().compareToIgnoreCase(b.getName()));
         String[] names=new String[files.length];int selected=0;String current=p.getString("nsmp_"+layer,"");
         for(int i=0;i<files.length;++i){names[i]=stripNsmpExtension(files[i].getName());if(files[i].getAbsolutePath().equals(current))selected=i;}
-        if(files.length>0){final File[] library=files;EditorUi.selector(panel.body,"BIBLIOTECA NSMP",names,selected,which->{libraryReplacePanel=panel;loadNsmpLibraryFile(layer,library[which],!"NSMP".equals(screen.engineName(layer)));});}
+        if(files.length>0){final File[] library=files;final int off=promptOffset(library,current,"NSMP".equals(screen.engineName(layer)));EditorUi.selector(panel.body,"BIBLIOTECA NSMP",withPrompt(names,off),selected+off,which->{if(which<off)return;libraryReplacePanel=panel;loadNsmpLibraryFile(layer,library[which-off],!"NSMP".equals(screen.engineName(layer)));});}
         else panel.body.addView(EditorUi.label(this,"Nenhum NSMP importado ainda.",11));
         LinearLayout actions=EditorUi.gridRow(panel.body);
         EditorUi.addButton(actions,"IMPORTAR NSMP",()->{panel.dialog.dismiss();openNsmpPicker(layer);});
@@ -1567,6 +1567,16 @@ public final class MainActivity extends Activity {
         EditorUi.addButton(panel.footer,"FECHAR",panel.dialog::dismiss);panel.show();
     }
 
+    /** A spinner only reports a change, so a list with nothing loaded needs an extra first entry:
+     *  otherwise the first file looks selected and touching it never loads it. */
+    private static int promptOffset(File[] library,String current,boolean engineActive){
+        if(engineActive)for(File f:library)if(f.getAbsolutePath().equals(current))return 0;
+        return 1;
+    }
+    private static String[] withPrompt(String[] names,int off){
+        if(off==0)return names;
+        String[] out=new String[names.length+1];out[0]="ESCOLHER…";System.arraycopy(names,0,out,1,names.length);return out;
+    }
     private void openNordEditor(int layer){
         SharedPreferences p=getSharedPreferences("layers",MODE_PRIVATE);
         String category=p.getString("nord_browser_category_"+layer,p.getString("nord_category_"+layer,NORD_CATEGORIES[0]));
@@ -1579,7 +1589,7 @@ public final class MainActivity extends Activity {
         if(files==null)files=new File[0];java.util.Arrays.sort(files,(a,b)->a.getName().compareToIgnoreCase(b.getName()));
         String[] names=new String[files.length];int selected=0;String current=p.getString("npno_"+layer,"");
         for(int i=0;i<files.length;++i){names[i]=files[i].getName().replaceFirst("(?i)\\.npno$","");if(files[i].getAbsolutePath().equals(current))selected=i;}
-        if(files.length>0){final File[] library=files;EditorUi.selector(panel.body,"BIBLIOTECA NPNO",names,selected,which->{libraryReplacePanel=panel;loadNordLibraryFile(layer,library[which],category,!"NPNO".equals(screen.engineName(layer)));});}
+        if(files.length>0){final File[] library=files;final int off=promptOffset(library,current,"NPNO".equals(screen.engineName(layer)));EditorUi.selector(panel.body,"BIBLIOTECA NPNO",withPrompt(names,off),selected+off,which->{if(which<off)return;libraryReplacePanel=panel;loadNordLibraryFile(layer,library[which-off],category,!"NPNO".equals(screen.engineName(layer)));});}
         else panel.body.addView(EditorUi.label(this,"Nenhum NPNO nesta categoria.",11));
         LinearLayout actions=EditorUi.gridRow(panel.body);
         EditorUi.addButton(actions,"IMPORTAR NPNO",()->{panel.dialog.dismiss();openNordPicker(layer,category);});
@@ -2641,7 +2651,8 @@ public final class MainActivity extends Activity {
         String[] names=new String[files.length];int cur=0;String current=p.getString("npno_"+layer,"");
         for(int i=0;i<files.length;++i){names[i]=files[i].getName().replaceFirst("(?i)\\.npno$","");if(files[i].getAbsolutePath().equals(current))cur=i;}
         final File[] library=files;
-        if(files.length>0)EditorUi.selectorCell(sel,"BIBLIOTECA NPNO",names,cur,which->{libraryReplacePanel=panel;loadNordLibraryFile(layer,library[which],cat,false);});
+        final int off=promptOffset(library,current,"NPNO".equals(screen.engineName(layer)));
+        if(files.length>0)EditorUi.selectorCell(sel,"BIBLIOTECA NPNO",withPrompt(names,off),cur+off,which->{if(which<off)return;libraryReplacePanel=panel;loadNordLibraryFile(layer,library[which-off],cat,false);});
         else sel.addView(EditorUi.label(this,"Nenhum NPNO nesta categoria.",11),new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout acts=EditorUi.column(this);top.addView(acts,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout acts1=EditorUi.gridRow(acts);
@@ -2692,7 +2703,8 @@ public final class MainActivity extends Activity {
         String current=getSharedPreferences("layers",MODE_PRIVATE).getString("sf2_"+layer,"");int cur=0;String[] names=new String[Math.max(1,shown.size())];
         if(shown.isEmpty())names[0]="ESCOLHA O SF2";
         for(int i=0;i<shown.size();i++){names[i]=soundFontFileDisplayName(shown.get(i));if(shown.get(i).getAbsolutePath().equals(current))cur=i;}
-        EditorUi.selectorCell(sel,"BIBLIOTECA SF2",names,cur,i->{if(i<shown.size()&&!shown.get(i).getAbsolutePath().equals(current)){libraryReplacePanel=panel;loadSoundFontLibraryFile(layer,shown.get(i),true);}});
+        final int off=shown.isEmpty()?0:promptOffset(shown.toArray(new File[0]),current,"SF2".equals(screen.engineName(layer)));
+        EditorUi.selectorCell(sel,"BIBLIOTECA SF2",withPrompt(names,off),cur+off,w->{final int i=w-off;if(i>=0&&i<shown.size()&&!shown.get(i).getAbsolutePath().equals(current)){libraryReplacePanel=panel;loadSoundFontLibraryFile(layer,shown.get(i),true);}});
         if(items!=null&&items.length>0&&panel.docked)EditorUi.selectorCell(EditorUi.gridRow(card),"PRESET",items,selected,i->selection.apply(i));
         LinearLayout acts=EditorUi.gridRow(card);
         EditorUi.addButton(acts,"IMPORTAR SF2",()->{cats.edit().putString("import_category",category).apply();panel.dialog.dismiss();openSf2FilePicker(layer);});
