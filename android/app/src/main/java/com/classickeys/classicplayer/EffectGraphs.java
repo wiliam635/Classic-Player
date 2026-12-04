@@ -266,11 +266,20 @@ final class EffectGraphs {
         final int[] values = new int[9];
         Listener listener;
         private int drag = -1;
-        Drawbars(Context c) { super(c); }
+        private static android.graphics.Bitmap[] capImages;
+        private final RectF capBounds=new RectF();
+        Drawbars(Context c) { super(c);
+            if(capImages==null){
+                int[] resources={R.drawable.hammond_drawbar_red,R.drawable.hammond_drawbar_ivory,R.drawable.hammond_drawbar_black};
+                capImages=new android.graphics.Bitmap[3];
+                android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inScaled=false;
+                for(int i=0;i<3;i++)capImages[i]=android.graphics.BitmapFactory.decodeResource(c.getResources(),resources[i],options);
+            }
+        }
         void set(int[] v) { for (int i = 0; i < 9; i++) values[i] = Math.max(0, Math.min(8, v[i])); invalidate(); }
         private float trackTop() { return EditorUi.dp(getContext(), 30); }
         private float trackBottom() { return getHeight() - EditorUi.dp(getContext(), 34); }
-        private float yOf(int value) { return trackBottom() - (trackBottom() - trackTop()) * value / 8f; }
+        private float yOf(int value) { return trackTop() + (trackBottom() - trackTop()) * value / 8f; }
         @Override protected void onDraw(Canvas c) {
             Context k = getContext(); float w = getWidth(), colW = w / 9f, top = trackTop(), bottom = trackBottom();
             for (int i = 0; i < 9; i++) {
@@ -283,6 +292,8 @@ final class EffectGraphs {
                 float cy = yOf(values[i]), capW = Math.min(colW * .34f, EditorUi.dp(k, 26)), capH = EditorUi.dp(k, 22);
                 p.setStyle(Paint.Style.FILL); p.setColor(CAPS[i]); c.drawRoundRect(new RectF(cx - capW, cy - capH / 2f, cx + capW, cy + capH / 2f), EditorUi.dp(k, 3), EditorUi.dp(k, 3), p);
                 p.setColor(0x55000000); c.drawRect(cx - capW + EditorUi.dp(k, 3), cy - EditorUi.dp(k, 1), cx + capW - EditorUi.dp(k, 3), cy + EditorUi.dp(k, 1), p);
+                android.graphics.Bitmap cap=capImages[i<2?0:(i==4||i==6||i==7)?2:1];
+                if(cap!=null){capBounds.set(cx-capW,cy-capH/2,cx+capW,cy+capH/2);p.setFilterBitmap(true);c.drawBitmap(cap,null,capBounds,p);p.setFilterBitmap(false);}
                 p.setColor(EditorUi.BACKGROUND); c.drawRoundRect(new RectF(cx - EditorUi.dp(k, 16), bottom + EditorUi.dp(k, 6), cx + EditorUi.dp(k, 16), bottom + EditorUi.dp(k, 26)), EditorUi.dp(k, 3), EditorUi.dp(k, 3), p);
                 p.setColor(EditorUi.TEXT); p.setTextAlign(Paint.Align.CENTER); p.setTextSize(EditorUi.dp(k, 11)); c.drawText(String.valueOf(values[i]), cx, bottom + EditorUi.dp(k, 21), p);
             }
@@ -292,7 +303,7 @@ final class EffectGraphs {
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { drag = Math.max(0, Math.min(8, (int) (e.getX() / colW))); EditorUi.disallowIntercept(this,true); }
             if (drag < 0) return false;
             if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) { drag = -1; EditorUi.disallowIntercept(this,false); return true; }
-            float fraction = (trackBottom() - e.getY()) / Math.max(1f, trackBottom() - trackTop());
+            float fraction = (e.getY() - trackTop()) / Math.max(1f, trackBottom() - trackTop());
             int v = Math.max(0, Math.min(8, Math.round(fraction * 8f)));
             if (v != values[drag]) { values[drag] = v; if (listener != null) listener.changed(drag, v); invalidate(); }
             return true;

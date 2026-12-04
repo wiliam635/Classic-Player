@@ -707,6 +707,8 @@ public final class MainActivity extends Activity {
     // "Back" on the main screen leaves the app playing instead of closing it.
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
+        if(dockedInspector!=null){closeDockedInspector();return;}
+        if(screen!=null&&(screen.settings||screen.liveSet)){screen.settings=false;screen.liveSet=false;screen.invalidate();return;}
         if (backgroundAudio()) moveTaskToBack(true); else super.onBackPressed();
     }
 
@@ -1350,7 +1352,7 @@ public final class MainActivity extends Activity {
                         screen.setAudioStatus("SF2: falha ao abrir " + soundFontFileDisplayName(file));
                         new EditorUi.Alert(this).setTitle("FALHA AO ABRIR SF2")
                                 .setMessage("O arquivo " + soundFontFileDisplayName(file) + " não pôde ser carregado.")
-                                .setPositiveButton("OK", null).show();
+                                .setPositiveButton("TENTAR NOVAMENTE", (d,w)->loadSoundFontLibraryFile(layer,file,resetControls)).setNegativeButton("FECHAR",null).show();
                         return;
                     }
                     prepareLayerMotorReplacement(layer);
@@ -1387,11 +1389,23 @@ public final class MainActivity extends Activity {
     }
 
     private void openDx7Picker(int layer) {
-        final String[] choices = {"BANCO DX7 1 · DIVINE MASQUERADE", "BANCO DX7 2 · DIVINE MASQUERADE", "IMPORTAR BANCO .SYX"};
-        new EditorUi.Alert(this).setTitle("BANCO DE TIMBRES DX7").setItems(choices, (dialog, which) -> {
-            if (which == 0) { activateBundledDx7(layer, R.raw.dx7_bank_1, "Divine Masquerade 1"); if(audioEngine.dx7PatchCount(layer)>0)openDx7Editor(layer); }
-            else if (which == 1) { activateBundledDx7(layer, R.raw.dx7_bank_2, "Divine Masquerade 2"); if(audioEngine.dx7PatchCount(layer)>0)openDx7Editor(layer); }
-            else openExternalDx7Picker(layer);
+        java.util.ArrayList<File> banks=new java.util.ArrayList<>();
+        File[] cached=new File(getFilesDir(),"soundfonts").listFiles((dir,name)->name.endsWith(".syx"));
+        if(cached!=null){java.util.Arrays.sort(cached,(x,y)->x.getName().compareToIgnoreCase(y.getName()));java.util.Collections.addAll(banks,cached);}
+        java.util.ArrayList<String> choices=new java.util.ArrayList<>();
+        choices.add("BANCO DX7 1 · DIVINE MASQUERADE");choices.add("BANCO DX7 2 · DIVINE MASQUERADE");
+        for(File bank:banks)choices.add(bank.getName());choices.add("IMPORTAR BANCO .SYX");
+        new EditorUi.Alert(this).setTitle("BANCO DE TIMBRES DX7").setItems(choices.toArray(new String[0]), (dialog, which) -> {
+            if(which<2){activateBundledDx7(layer,which==0?R.raw.dx7_bank_1:R.raw.dx7_bank_2,which==0?"Divine Masquerade 1":"Divine Masquerade 2");if(audioEngine.dx7PatchCount(layer)>0)openDx7Editor(layer);}
+            else if(which<2+banks.size()){
+                File bank=banks.get(which-2);
+                if(audioEngine!=null&&audioEngine.loadDx7(layer,bank.getAbsolutePath())){
+                    prepareLayerMotorReplacement(layer);deactivatePadLayer(layer);
+                    screen.setLayerName(layer,bank.getName());screen.setEngineName(layer,"DX7");screen.setPresetName(layer,audioEngine.dx7PatchName(layer,0));
+                    getSharedPreferences("layers",MODE_PRIVATE).edit().putInt("engine_"+layer,2).putString("dx7_"+layer,bank.getAbsolutePath()).putString("name_"+layer,bank.getName()).putInt("dx7_patch_"+layer,0).apply();
+                    screen.applyLoadedEditorState(layer);openDx7Editor(layer);
+                }else{screen.setAudioStatus("DX7: falha ao carregar banco · tente novamente na biblioteca");openDx7Picker(layer);}
+            }else openExternalDx7Picker(layer);
         }).setNegativeButton("CANCELAR", null).show();
     }
 
@@ -1451,7 +1465,7 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->{
                 if(closing||isFinishing()||isDestroyed()||!audioEngine.layerLoadCurrent(layer,request))return;
                 pendingLibraryPath[layer]=null;
-                if(error!=null){screen.setPresetName(layer,previousLibraryPreset[layer]);libraryReplacePanel=null;screen.setAudioStatus("NPNO: "+error);new EditorUi.Alert(this).setTitle("FALHA AO IMPORTAR NPNO").setMessage(error).setPositiveButton("OK",null).show();return;}
+                if(error!=null){screen.setPresetName(layer,previousLibraryPreset[layer]);libraryReplacePanel=null;screen.setAudioStatus("NPNO: "+error);new EditorUi.Alert(this).setTitle("FALHA AO IMPORTAR NPNO").setMessage(error).setPositiveButton("TENTAR NOVAMENTE",(d,w)->loadNordLibraryFile(layer,file,category,resetControls)).setNegativeButton("FECHAR",null).show();return;}
                 prepareLayerMotorReplacement(layer);deactivatePadLayer(layer);
                 String name=file.getName().replaceFirst("(?i)\\.npno$","");
                 screen.setLayerName(layer,name);screen.setEngineName(layer,"NPNO");screen.setPresetName(layer,name);
@@ -1471,7 +1485,7 @@ public final class MainActivity extends Activity {
                 screen.setAudioStatus("NPNO: "+name+" carregado ("+audioEngine.nordLoadInfo()+")");screen.invalidate();
                 if(libraryReplacePanel!=null){finishLibraryReplace();openNordEditor(layer);}
             });
-        });}catch(java.util.concurrent.RejectedExecutionException ex){screen.setAudioStatus("NPNO: importação indisponível");}
+        });}catch(java.util.concurrent.RejectedExecutionException ex){pendingLibraryPath[layer]=null;screen.setPresetName(layer,previousLibraryPreset[layer]);screen.setAudioStatus("NPNO: importação indisponível");}
     }
     // ---- Nord Sample (.nsmp / .nsmp3 / .nsmp4) ----
     private static final String[] NSMP_EXTENSIONS={".nsmp4",".nsmp3",".nsmp"};
@@ -1524,7 +1538,7 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->{
                 if(closing||isFinishing()||isDestroyed()||!audioEngine.layerLoadCurrent(layer,request))return;
                 pendingLibraryPath[layer]=null;
-                if(error!=null){screen.setPresetName(layer,previousLibraryPreset[layer]);libraryReplacePanel=null;screen.setAudioStatus("NSMP: "+error);new EditorUi.Alert(this).setTitle("FALHA AO IMPORTAR NSMP").setMessage(error).setPositiveButton("OK",null).show();return;}
+                if(error!=null){screen.setPresetName(layer,previousLibraryPreset[layer]);libraryReplacePanel=null;screen.setAudioStatus("NSMP: "+error);new EditorUi.Alert(this).setTitle("FALHA AO IMPORTAR NSMP").setMessage(error).setPositiveButton("TENTAR NOVAMENTE",(d,w)->loadNsmpLibraryFile(layer,file,resetControls)).setNegativeButton("FECHAR",null).show();return;}
                 prepareLayerMotorReplacement(layer);deactivatePadLayer(layer);
                 String name=stripNsmpExtension(file.getName());
                 screen.setLayerName(layer,name);screen.setEngineName(layer,"NSMP");screen.setPresetName(layer,name);
@@ -1542,7 +1556,7 @@ public final class MainActivity extends Activity {
                 screen.setAudioStatus("NSMP: "+name+" carregado ("+audioEngine.nsmpLoadInfo()+")");screen.invalidate();
                 if(libraryReplacePanel!=null){finishLibraryReplace();openNsmpEditor(layer);}
             });
-        });}catch(java.util.concurrent.RejectedExecutionException ex){screen.setAudioStatus("NSMP: importação indisponível");}
+        });}catch(java.util.concurrent.RejectedExecutionException ex){pendingLibraryPath[layer]=null;screen.setPresetName(layer,previousLibraryPreset[layer]);screen.setAudioStatus("NSMP: importação indisponível");}
     }
     private void openNsmpEditor(int layer){
         SharedPreferences p=getSharedPreferences("layers",MODE_PRIVATE);
@@ -1559,18 +1573,17 @@ public final class MainActivity extends Activity {
         if(files==null)files=new File[0];java.util.Arrays.sort(files,(a,b)->a.getName().compareToIgnoreCase(b.getName()));
         String[] names=new String[files.length];int selected=0;String current=p.getString("nsmp_"+layer,"");
         for(int i=0;i<files.length;++i){names[i]=stripNsmpExtension(files[i].getName());if(files[i].getAbsolutePath().equals(current))selected=i;}
-        if(files.length>0){final File[] library=files;final int off=promptOffset(library,current,"NSMP".equals(screen.engineName(layer)));EditorUi.selector(panel.body,"BIBLIOTECA NSMP",withPrompt(names,off),selected+off,which->{if(which<off)return;libraryReplacePanel=panel;loadNsmpLibraryFile(layer,library[which-off],!"NSMP".equals(screen.engineName(layer)));});}
+        if(files.length>0){final File[] library=files;final int off=promptOffset(library,current,"NSMP".equals(screen.engineName(layer)));EditorUi.selector(panel.body,"BIBLIOTECA NSMP",withPrompt(names,off),0,which->{if(which<off)return;libraryReplacePanel=panel;loadNsmpLibraryFile(layer,library[which-off],!"NSMP".equals(screen.engineName(layer)));});}
         else panel.body.addView(EditorUi.label(this,"Nenhum NSMP importado ainda.",11));
         LinearLayout actions=EditorUi.gridRow(panel.body);
         EditorUi.addButton(actions,"IMPORTAR NSMP",()->{panel.dialog.dismiss();openNsmpPicker(layer);});
-        if("NSMP".equals(screen.engineName(layer)))EditorUi.addButton(actions,"CONTROLES",()->{panel.dialog.dismiss();showPresetEditor(layer,"LAYER "+(layer+1)+" · NSMP","Ajuste a layer Nord Sample.",new String[]{screen.layerNames[layer]},0,i->{},"IMPORTAR NSMP",()->openNsmpPicker(layer));});
+        if("NSMP".equals(screen.engineName(layer)))EditorUi.addButton(actions,"CONTROLES",()->{panel.dialog.dismiss();showPresetEditor(layer,"LAYER "+(layer+1)+" · NSMP","Ajuste a layer Nord Sample.",new String[]{screen.layerNames[layer]},0,i->{},"BIBLIOTECA NSMP",()->openNsmpEditor(layer));});
         EditorUi.addButton(panel.footer,"FECHAR",panel.dialog::dismiss);panel.show();
     }
 
     /** A spinner only reports a change, so a list with nothing loaded needs an extra first entry:
      *  otherwise the first file looks selected and touching it never loads it. */
     private static int promptOffset(File[] library,String current,boolean engineActive){
-        if(engineActive)for(File f:library)if(f.getAbsolutePath().equals(current))return 0;
         return 1;
     }
     private static String[] withPrompt(String[] names,int off){
@@ -1589,12 +1602,12 @@ public final class MainActivity extends Activity {
         if(files==null)files=new File[0];java.util.Arrays.sort(files,(a,b)->a.getName().compareToIgnoreCase(b.getName()));
         String[] names=new String[files.length];int selected=0;String current=p.getString("npno_"+layer,"");
         for(int i=0;i<files.length;++i){names[i]=files[i].getName().replaceFirst("(?i)\\.npno$","");if(files[i].getAbsolutePath().equals(current))selected=i;}
-        if(files.length>0){final File[] library=files;final int off=promptOffset(library,current,"NPNO".equals(screen.engineName(layer)));EditorUi.selector(panel.body,"BIBLIOTECA NPNO",withPrompt(names,off),selected+off,which->{if(which<off)return;libraryReplacePanel=panel;loadNordLibraryFile(layer,library[which-off],category,!"NPNO".equals(screen.engineName(layer)));});}
+        if(files.length>0){final File[] library=files;final int off=promptOffset(library,current,"NPNO".equals(screen.engineName(layer)));EditorUi.selector(panel.body,"BIBLIOTECA NPNO",withPrompt(names,off),0,which->{if(which<off)return;libraryReplacePanel=panel;loadNordLibraryFile(layer,library[which-off],category,!"NPNO".equals(screen.engineName(layer)));});}
         else panel.body.addView(EditorUi.label(this,"Nenhum NPNO nesta categoria.",11));
         LinearLayout actions=EditorUi.gridRow(panel.body);
         EditorUi.addButton(actions,"IMPORTAR NPNO",()->{panel.dialog.dismiss();openNordPicker(layer,category);});
         if(panel.docked&&"NPNO".equals(screen.engineName(layer)))buildDockedLayerBox(layer,panel.body);
-        else if("NPNO".equals(screen.engineName(layer)))EditorUi.addButton(actions,"CONTROLES",()->{panel.dialog.dismiss();showPresetEditor(layer,"LAYER "+(layer+1)+" · NPNO","Ajuste a layer Nord.",new String[]{screen.layerNames[layer]},0,i->{},"IMPORTAR NPNO",()->openNordPicker(layer,category));});
+        else if("NPNO".equals(screen.engineName(layer)))EditorUi.addButton(actions,"CONTROLES",()->{panel.dialog.dismiss();showPresetEditor(layer,"LAYER "+(layer+1)+" · NPNO","Ajuste a layer Nord.",new String[]{screen.layerNames[layer]},0,i->{},"BIBLIOTECA NPNO",()->openNordEditor(layer));});
         EditorUi.addButton(panel.footer,"FECHAR",panel.dialog::dismiss);panel.show();
     }
 
@@ -1620,6 +1633,7 @@ public final class MainActivity extends Activity {
     }
 
     private void chooseLayerSource(int layer) {
+        closeDockedInspector();
         if(audioEngine!=null)audioEngine.beginLayerLoad(layer);if(pendingLibraryPath[layer]!=null)screen.setPresetName(layer,previousLibraryPreset[layer]);pendingLibraryPath[layer]=null;
         EditorUi.Panel panel=new EditorUi.Panel(this,"ADICIONAR MOTOR · LAYER "+(layer+1),"Escolha o motor sonoro desta camada.");
         String[] names={"SOUNDFONT 2 (.sf2)","NORD PIANO (.npno)","DX7 SYSEX (.syx)","CLASSIC KEYS ANALOG","HAMMOND / LESLIE","DRUM PADS","PADS CONTÍNUOS","NORD SAMPLE (.nsmp)","CLASSIC RHODES"};
@@ -1682,9 +1696,9 @@ public final class MainActivity extends Activity {
         else if(engine.equals("NPNO")){
             SharedPreferences np=getSharedPreferences("layers",MODE_PRIVATE);
             final String ncat=np.getString("nord_browser_category_"+layer,np.getString("nord_category_"+layer,NORD_CATEGORIES[0]));
-            showPresetEditor(layer,"LAYER "+(layer+1)+" · NPNO","Ajuste a layer Nord.",new String[]{screen.layerNames[layer]==null?"":screen.layerNames[layer]},0,i->{},"IMPORTAR NPNO",()->openNordPicker(layer,ncat));
+            showPresetEditor(layer,"LAYER "+(layer+1)+" · NPNO","Ajuste a layer Nord.",new String[]{screen.layerNames[layer]==null?"":screen.layerNames[layer]},0,i->{},"BIBLIOTECA NPNO",()->openNordEditor(layer));
         }
-        else if(engine.equals("NSMP"))showPresetEditor(layer,"LAYER "+(layer+1)+" · NSMP","Ajuste a layer Nord Sample.",new String[]{screen.layerNames[layer]==null?"":screen.layerNames[layer]},0,i->{},"IMPORTAR NSMP",()->openNsmpPicker(layer));
+        else if(engine.equals("NSMP"))showPresetEditor(layer,"LAYER "+(layer+1)+" · NSMP","Ajuste a layer Nord Sample.",new String[]{screen.layerNames[layer]==null?"":screen.layerNames[layer]},0,i->{},"BIBLIOTECA NSMP",()->openNsmpEditor(layer));
         else if(engine.equals("ANALOG"))openAnalogEditor(layer);
         else if(engine.equals("RHODES"))openElectricPianoEditor(layer);
         else if(engine.equals("HAMMOND"))openHammondEditor(layer);
@@ -1725,9 +1739,13 @@ public final class MainActivity extends Activity {
     }
 
     private void showLayerActions(final int layer) {
+        closeDockedInspector();
         final String engine = screen.engineName(layer);
         EditorUi.Panel panel=new EditorUi.Panel(this,"LAYER "+(layer+1)+" · "+engine,"Escolha o que deseja ajustar.");
         String[] actions={"EDITAR MOTOR ATUAL","TROCAR MOTOR","EXCLUIR LAYER"};for(int i=0;i<actions.length;i+=2){LinearLayout row=EditorUi.gridRow(panel.body);for(int j=i;j<Math.min(i+2,actions.length);j++){final int action=j;Button b=EditorUi.button(this,actions[action],()->{panel.dialog.dismiss();if(action==1){panicAndChooseLayerSource(layer);return;}if(action==2){confirmDeleteLayer(layer);return;}openLayerEditor(layer);});row.addView(b,new LinearLayout.LayoutParams(0,EditorUi.dp(this,44),1));}}
+        LinearLayout mix=EditorUi.knobRow(panel.body);
+        EditorUi.knob(mix,"VOLUME",screen.layerVolumes[layer]*100f,0,100," %",v->screen.setLearnedVolume(layer,v/100f));
+        EditorUi.addButton(EditorUi.gridRow(panel.body),screen.silenced[layer]?"DESMUTAR":"MUTE",()->{setLayerSilenced(layer,!screen.silenced[layer]);panel.dialog.dismiss();});
         LinearLayout move=EditorUi.gridRow(panel.body);
         Button left=EditorUi.button(this,"← MOVER LAYER",()->{screen.moveLayer(layer,-1);panel.dialog.dismiss();});
         Button right=EditorUi.button(this,"MOVER LAYER →",()->{screen.moveLayer(layer,1);panel.dialog.dismiss();});
@@ -1739,7 +1757,7 @@ public final class MainActivity extends Activity {
 
     private void panicAndChooseLayerSource(int layer) {
         if (audioEngine != null) audioEngine.allNotesOff();
-        deactivatePadLayer(layer);
+        closeDockedInspector();
         chooseLayerSource(layer);
     }
 
@@ -1982,23 +2000,49 @@ public final class MainActivity extends Activity {
     }
     private void buildElectricPianoControls(int layer,LinearLayout body){
         EditorUi.knobScope="CAMADA "+(layer+1)+" · RHODES";
-        float[] values=electricPianoControls(layer);String[] names={"VOLUME LEGADO","RELEASE LEGADO","BRILHO LEGADO","BARK LEGADO","RATE LEGADO","DEPTH LEGADO"};
-        for(int row=0;row<2;row++){LinearLayout knobs=EditorUi.knobRow(body);for(int n=row*3;n<row*3+3;n++){
-            final int k=n;float low=k==4?.5f:0,high=k==4?12:100;
-            EditorUi.knob(knobs,names[k],k==4?.5f+11.5f*values[k]:100*values[k],low,high,k==4?" Hz":" %",v->{
-                values[k]=k==4?(v-.5f)/11.5f:v/100;
-                getSharedPreferences("layers",MODE_PRIVATE).edit().putFloat("ep_control_"+layer+"_"+k,values[k]).apply();
-                audioEngine.setElectricPianoControls(layer,electricPianoControls(layer));
-            });
-        }}
-        body.addView(EditorUi.label(this,"Foto: Rhodes Mark III · Fetz / Wikimedia Commons · domínio público",10));
-        String[] sections={"PRÉ / EQ","VARI-PAN","COMPRESSOR","CHORUS","PHASER","DELAY","VOICING / AMP"};int[] starts={0,8,14,18,24,30,36,49};
-        for(int section=0;section<sections.length;section++){
-            LinearLayout box=EditorUi.column(this);body.addView(box);box.addView(EditorUi.label(this,sections[section],13));LinearLayout row=null;
-            for(int i=starts[section];i<starts[section+1];i++){if((i-starts[section])%3==0)row=EditorUi.knobRow(box);final int n=i,k=i+6;
-                EditorUi.knob(row,EP_PANEL_NAMES[n],values[k],EP_PANEL_MIN[n],EP_PANEL_MAX[n],"",v->{values[k]=EP_PANEL_STEP[n]>0?Math.round(v):v;getSharedPreferences("layers",MODE_PRIVATE).edit().putFloat("ep_control_"+layer+"_"+k,values[k]).apply();audioEngine.setElectricPianoControls(layer,electricPianoControls(layer));});
+        final float[] values=electricPianoControls(layer);
+        LinearLayout cabinet=EditorUi.column(this);cabinet.setBackground(EditorUi.background(0xff703d1c));
+        int pad=EditorUi.dp(this,8);cabinet.setPadding(pad,pad,pad,pad);body.addView(cabinet);
+        cabinet.addView(new EditorUi.RhodesArt(this),new LinearLayout.LayoutParams(-1,EditorUi.dp(this,110)));
+        LinearLayout face=EditorUi.knobRow(cabinet);
+        addRhodesControl(layer,face,10,values);addRhodesControl(layer,face,0,values);
+        LinearLayout navigation=EditorUi.gridRow(cabinet),content=EditorUi.column(this);cabinet.addView(content);
+        final Button[] pages=new Button[3];String[] titles={"EFFECTS","DETAILS","LEGADO"};
+        java.util.function.IntConsumer show=page->{
+            content.removeAllViews();
+            for(int i=0;i<pages.length;i++)pages[i].setBackground(EditorUi.background(i==page?EditorUi.ACCENT:EditorUi.SURFACE));
+            String[] sections=page==0?new String[]{"EQ / DRIVE","CHORUS","PHASER","VARI-PAN","COMP","DELAY"}:page==1?new String[]{"MODEL","SOUND / TOUCH","AMP / MIC"}:new String[]{"CONTROLES LEGADOS"};
+            int[][] groups=page==0?new int[][]{{9,11,12,13,8,7},{24,25,26,27,28,29},{30,31,32,33,34,35},{14,15,16,17,18,19},{20,22,23,21},{36,41,37,38,39,40}}:page==1?new int[][]{{54,44,45,46,47,43,50,42},{2,3,1,48,49},{52,53,6,51}}:new int[][]{{4,5}};
+            for(int section=0;section<sections.length;section++){
+                LinearLayout holder=new LinearLayout(this);content.addView(holder);
+                LinearLayout box=desktopBox(sections[section],holder),row=null;
+                for(int i=0;i<groups[section].length;i++){if(i%3==0)row=EditorUi.knobRow(box);addRhodesControl(layer,row,groups[section][i],values);}
             }
+        };
+        for(int i=0;i<pages.length;i++){final int page=i;EditorUi.addButton(navigation,titles[i],()->show.accept(page));pages[i]=(Button)navigation.getChildAt(i);}
+        show.accept(0);
+    }
+    private void addRhodesControl(int layer,LinearLayout row,int k,float[] values){
+        String[] legacy={"VOLUME","RELEASE","TIMBRE","BARK","RATE","DEPTH"};
+        String name=k<6?legacy[k]:EP_PANEL_NAMES[k-6];
+        if(k<6){
+            float shown=k==4?.5f+11.5f*values[k]:100f*values[k];
+            EditorUi.knob(row,name,shown,k==4?.5f:0,k==4?12:100,k==4?" Hz":" %",v->{values[k]=k==4?(v-.5f)/11.5f:v/100f;saveRhodesControl(layer,k,values[k]);});return;
         }
+        float low=EP_PANEL_MIN[k-6],high=EP_PANEL_MAX[k-6];
+        if(k>=6&&EP_PANEL_STEP[k-6]>0){
+            int n=k-6;String[] choices;
+            if(high==1)choices=new String[]{"OFF","ON"};
+            else if(n==12)choices=new String[]{"SINE","TRI","SQUARE","SOFT"};
+            else if(n==46)choices=new String[]{"DI","SUITCASE","COMBO"};
+            else if(n==47)choices=new String[]{"CONDENSER","DYNAMIC"};
+            else choices=new String[]{"MODEL 1","MODEL 2","MODEL 3","MODEL 4","MODEL 5","MODEL 6"};
+            EditorUi.selectorCell(row,name,choices,Math.max(0,Math.min(choices.length-1,Math.round(values[k]))),v->{values[k]=v;saveRhodesControl(layer,k,v);});
+        }else EditorUi.knob(row,name,values[k],low,high,"",v->{values[k]=v;saveRhodesControl(layer,k,v);});
+    }
+    private void saveRhodesControl(int layer,int k,float value){
+        getSharedPreferences("layers",MODE_PRIVATE).edit().putFloat("ep_control_"+layer+"_"+k,value).apply();
+        if(audioEngine!=null)audioEngine.setElectricPianoControls(layer,electricPianoControls(layer));
     }
 
     private void stepLayerPreset(int layer,int direction){
@@ -2426,7 +2470,7 @@ public final class MainActivity extends Activity {
                     if(path==null){screen.setAudioStatus("NPNO: falha ao copiar arquivo");return;}
                     loadNordLibraryFile(layer,new File(path),category,!"NPNO".equals(screen.engineName(layer)));
                 });
-            });}catch(java.util.concurrent.RejectedExecutionException ex){screen.setAudioStatus("NPNO: importação indisponível");}
+            });}catch(java.util.concurrent.RejectedExecutionException ex){pendingLibraryPath[layer]=null;screen.setPresetName(layer,previousLibraryPreset[layer]);screen.setAudioStatus("NPNO: importação indisponível");}
             });
             return;
         }
@@ -2443,7 +2487,7 @@ public final class MainActivity extends Activity {
                     getSharedPreferences("nsmp_categories",MODE_PRIVATE).edit().putString(new File(path).getName(),category).apply();
                     loadNsmpLibraryFile(layer,new File(path),!"NSMP".equals(screen.engineName(layer)));
                 });
-            });}catch(java.util.concurrent.RejectedExecutionException ex){screen.setAudioStatus("NSMP: importação indisponível");}
+            });}catch(java.util.concurrent.RejectedExecutionException ex){pendingLibraryPath[layer]=null;screen.setPresetName(layer,previousLibraryPreset[layer]);screen.setAudioStatus("NSMP: importação indisponível");}
             });
             return;
         }
@@ -2555,7 +2599,9 @@ public final class MainActivity extends Activity {
         if (source == null || layer < 0 || layer >= 6) return null;
         File directory = new File(getFilesDir(), "soundfonts");
         if (!directory.exists() && !directory.mkdirs()) return null;
-        File target = new File(directory, "layer-" + layer + "." + extension);
+        String base=soundFontDisplayName(source).replaceAll("[^\\p{L}\\p{N} _.-]","_");
+        File target = new File(directory,base.endsWith("."+extension)?base:base+"."+extension);
+        int suffix=2;while(target.exists())target=new File(directory,base+" ("+(suffix++)+")."+extension);
         try (InputStream input = getContentResolver().openInputStream(source);
              FileOutputStream output = new FileOutputStream(target, false)) {
             if (input == null) return null;
@@ -2586,7 +2632,7 @@ public final class MainActivity extends Activity {
                         screen.setPresetName(layer, audioEngine.presetName(layer, which));
                         getSharedPreferences("layers", MODE_PRIVATE).edit().putInt("preset_" + layer, which).apply();
                     }
-                }, "TROCAR SF2", () -> openSf2Picker(layer));
+                }, "BIBLIOTECA SF2", () -> openSf2Picker(layer));
     }
 
     private void openDx7Editor(final int layer) {
@@ -2601,7 +2647,7 @@ public final class MainActivity extends Activity {
                     screen.setPresetName(layer,audioEngine.dx7PatchName(layer,which));
                     getSharedPreferences("layers",MODE_PRIVATE).edit().putInt("dx7_patch_"+layer,which).apply();
                 }
-            },"IMPORTAR DX7",()->openExternalDx7Picker(layer));
+            },"BIBLIOTECA DX7",()->openDx7Picker(layer));
     }
 
     private interface PresetSelection { void apply(int index); }
@@ -2652,7 +2698,7 @@ public final class MainActivity extends Activity {
         for(int i=0;i<files.length;++i){names[i]=files[i].getName().replaceFirst("(?i)\\.npno$","");if(files[i].getAbsolutePath().equals(current))cur=i;}
         final File[] library=files;
         final int off=promptOffset(library,current,"NPNO".equals(screen.engineName(layer)));
-        if(files.length>0)EditorUi.selectorCell(sel,"BIBLIOTECA NPNO",withPrompt(names,off),cur+off,which->{if(which<off)return;libraryReplacePanel=panel;loadNordLibraryFile(layer,library[which-off],cat,false);});
+        if(files.length>0)EditorUi.selectorCell(sel,"BIBLIOTECA NPNO",withPrompt(names,off),0,which->{if(which<off)return;libraryReplacePanel=panel;loadNordLibraryFile(layer,library[which-off],cat,false);});
         else sel.addView(EditorUi.label(this,"Nenhum NPNO nesta categoria.",11),new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout acts=EditorUi.column(this);top.addView(acts,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout acts1=EditorUi.gridRow(acts);
@@ -3993,6 +4039,7 @@ public final class MainActivity extends Activity {
             if(name.contains("synth")||name.contains("sintet"))return R.drawable.category_synth;
             return R.drawable.category_piano_acustico;
         }
+        @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)invalidate();}
         private Bitmap layerArtwork(int resource){
             Bitmap image=artworkCache.get(resource);if(image!=null)return image;
             BitmapFactory.Options options=new BitmapFactory.Options();options.inSampleSize=2;options.inScaled=false;
@@ -4123,7 +4170,7 @@ public final class MainActivity extends Activity {
             if(dockInset==0)button(canvas, "SALVAR PERFORMANCE", Math.max(w*.40f,w*.88f-EditorUi.dp(getContext(),230)), h*.943f, w*.88f-EditorUi.dp(getContext(),12), h*.991f, false);
             if(dockInset!=0)button(canvas, "PANIC", left, h*.943f, w-left, h*.991f, false);
             else button(canvas, "PANIC", w*.88f, h*.943f, w-left, h*.991f, false);
-            postInvalidateDelayed(70);
+            if(isShown()&&hasWindowFocus())postInvalidateDelayed(70);
         }
 
         // Long-press on a mixer fader or M button assigns a MIDI CC (MIDI Learn).

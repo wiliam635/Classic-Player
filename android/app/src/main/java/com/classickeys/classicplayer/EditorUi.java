@@ -270,6 +270,8 @@ final class EditorUi {
     static final class Knob extends View {
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);final String label,unit;final float min,max;final Change action;
         float value,downX,downY,start;int pointer=-1,dragAxis;final int touchSlop;
+        private LinearGradient metalGradient;private float gradientX,gradientY,gradientRadius;
+        private final RectF arcBounds=new RectF();
         /** Long-press (without dragging) hook used for MIDI Learn assignment. */
         Runnable onLongPress;boolean longPressed;String key="";
         /** A physical MIDI control moved: 0..1 across the knob's range, applied like a touch. */
@@ -309,11 +311,13 @@ final class EditorUi {
             // Same metal knob as the desktop ClassicLookAndFeel: dark bezel, grey-to-black
             // gradient body, accent arc outside the rim and a pointer ending in a dot.
             bodyX=cx;bodyY=cy;bodyR=r;p.setColor(0xff080d11);c.drawCircle(cx,cy,r+dp(getContext(),3),p);
-            p.setShader(new LinearGradient(cx-r*.7f,cy-r*.7f,cx+r*.7f,cy+r*.7f,0xff69747c,0xff171e23,Shader.TileMode.CLAMP));c.drawCircle(cx,cy,r,p);p.setShader(null);
+            if(metalGradient==null||gradientX!=cx||gradientY!=cy||gradientRadius!=r){gradientX=cx;gradientY=cy;gradientRadius=r;metalGradient=new LinearGradient(cx-r*.7f,cy-r*.7f,cx+r*.7f,cy+r*.7f,0xff69747c,0xff171e23,Shader.TileMode.CLAMP);}
+            p.setShader(metalGradient);c.drawCircle(cx,cy,r,p);p.setShader(null);
             p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(getContext(),1));p.setColor(0xff88939a);c.drawCircle(cx,cy,r,p);
             float fraction=(value-min)/(max-min);float arcR=r+dp(getContext(),4);
-            p.setColor(BORDER);p.setStrokeWidth(dp(getContext(),2.6f));p.setStrokeCap(Paint.Cap.ROUND);c.drawArc(new RectF(cx-arcR,cy-arcR,cx+arcR,cy+arcR),135,270,false,p);
-            p.setColor(ACCENT);c.drawArc(new RectF(cx-arcR,cy-arcR,cx+arcR,cy+arcR),135,270*fraction,false,p);
+            arcBounds.set(cx-arcR,cy-arcR,cx+arcR,cy+arcR);
+            p.setColor(BORDER);p.setStrokeWidth(dp(getContext(),2.6f));p.setStrokeCap(Paint.Cap.ROUND);c.drawArc(arcBounds,135,270,false,p);
+            p.setColor(ACCENT);c.drawArc(arcBounds,135,270*fraction,false,p);
             double angle=Math.toRadians(135+270*fraction);float px=cx+(float)Math.cos(angle)*r*.66f,py=cy+(float)Math.sin(angle)*r*.66f;
             p.setStrokeWidth(dp(getContext(),2.2f));c.drawLine(cx,cy,px,py,p);p.setStrokeCap(Paint.Cap.BUTT);
             p.setStyle(Paint.Style.FILL);c.drawCircle(px,py,dp(getContext(),2.2f),p);
@@ -423,6 +427,26 @@ final class EditorUi {
     }
 
     /** Desktop-style engine faceplate: coloured plate on the left, black LCD on the right. */
+    /** Native canvas adaptation of the desktop ElectricPianoArtwork cabinet. */
+    static final class RhodesArt extends View {
+        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        RhodesArt(Context c){super(c);setContentDescription("Classic Rhodes");}
+        @Override protected void onDraw(Canvas canvas){
+            canvas.save();canvas.scale(getWidth()/1000f,getHeight()/300f);
+            paint.setColor(0xffa46a3a);canvas.drawRect(30,12,970,110,paint);
+            paint.setColor(0xffb8bab6);canvas.drawRect(10,112,990,249,paint);
+            paint.setColor(0xff202123);canvas.drawRect(38,120,962,184,paint);
+            for(int i=0;i<42;i++){
+                float x=40+i*920f/42;paint.setColor(0xffeeeee7);canvas.drawRect(x,171,x+920f/42-1,233,paint);
+            }
+            paint.setColor(0xff141618);
+            for(int i=0;i<42;i++)if(i%7!=2&&i%7!=6){float x=40+i*920f/42;canvas.drawRect(x+15,171,x+27,209,paint);}
+            paint.setColor(0xff703d1c);canvas.drawRect(10,254,990,274,paint);
+            paint.setColor(0xffeeeee7);paint.setTextSize(42);paint.setTypeface(android.graphics.Typeface.create("serif",android.graphics.Typeface.BOLD));
+            canvas.drawText("Classic Rhodes",380,77,paint);canvas.restore();
+        }
+    }
+
     static final class Faceplate extends View {
         private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final int colour;private final String title,section,state,layerText,lcdCaption,lcdTitle,lcdSub;private final boolean loaded;
