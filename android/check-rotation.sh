@@ -11,8 +11,8 @@ adb shell am start -W -n "$app/.MainActivity" || exit 1
 rotation() { adb shell dumpsys input | grep -m1 'SurfaceOrientation' | tr -dc '0-9'; }
 turn() {
   adb emu sensor set acceleration "$1" >/dev/null
-  sleep 6
-  now=$(rotation)
+  # A slow emulator can take much longer than a tablet to report the new rotation.
+  for _ in $(seq 15); do sleep 2; now=$(rotation); [ "$now" = "$2" ] && break; done
   echo "acceleration $1 -> rotation $now (expected $2)"
   [ "$now" = "$2" ]
 }
