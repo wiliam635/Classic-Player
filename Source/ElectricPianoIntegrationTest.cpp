@@ -44,6 +44,22 @@ int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;tr
     const auto root=juce::File::getCurrentWorkingDirectory().getChildFile("ep-integration-"+juce::Uuid().toString());
     check(root.createDirectory().wasOk(),"storage");
     auto processor=std::make_unique<ClassicPlayerAudioProcessor>(root.getChildFile("data"));
+    { // arrows learned to controller buttons must change the timbre, even if the CC had another job
+        using Target=ClassicPlayerAudioProcessor::LearnTarget;
+        auto arrows=std::make_unique<ClassicPlayerAudioProcessor>(root.getChildFile("arrows"));
+        ContinuousPadRegressionAccess::activateForTest(*arrows);
+        arrows->setLayerType(0,Type::electricPiano);
+        auto press=[&](int cc){ContinuousPadRegressionAccess::cc(*arrows,cc,127);ContinuousPadRegressionAccess::cc(*arrows,cc,0);};
+        for(auto old:{Target::count,Target::off,Target::mute,Target::volume}){
+            arrows->resetMidiLearn(0);
+            if(old!=Target::count){arrows->beginMidiLearn(0,old);press(70);}
+            arrows->beginMidiLearn(0,Target::nextTimbre);press(70);
+            const auto before=arrows->electricPianoConfig(0).preset;press(70);
+            std::cout<<"arrow old="<<int(old)<<" preset "<<before<<" -> "<<arrows->electricPianoConfig(0).preset<<std::endl;
+            check(arrows->electricPianoConfig(0).preset!=before,"arrow did not change the sound");
+            if(old!=Target::count)check(arrows->midiLearnCC(0,old)<0,"button kept its old job");
+        }
+    }
     processor->setLayerType(0,Type::electricPiano);
     check(std::abs(processor->layerConfig(0).release)<1e-4f,"release da layer deve começar em zero");
     check(processor->electricPianoConfig(0).controls[1]==0,"new release default");

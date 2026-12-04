@@ -3691,6 +3691,22 @@ void ClassicPlayerAudioProcessor::processMidiControlMessage(const juce::MidiMess
         {
             learnedCCs[(size_t) layer][(size_t) target].store(cc, std::memory_order_relaxed);
             learnedChannels[(size_t) layer][(size_t) target].store(channel, std::memory_order_relaxed);
+            // A timbre arrow owns its button: an older job on the same CC would
+            // fire together with it (layer off) or block it (mute), and vice versa.
+            const auto isArrow = [](int t) { return t == (int) LearnTarget::previousTimbre
+                                                 || t == (int) LearnTarget::nextTimbre; };
+            for (int otherLayer = 0; otherLayer < Sf2Engine::layerCount; ++otherLayer)
+                for (int other = 0; other < learnTargetCount; ++other)
+                {
+                    const auto otherChannel = learnedChannels[(size_t) otherLayer][(size_t) other].load();
+                    if (other != target && (isArrow(target) || isArrow(other))
+                        && learnedCCs[(size_t) otherLayer][(size_t) other].load() == cc
+                        && (otherChannel < 0 || otherChannel == channel))
+                    {
+                        learnedCCs[(size_t) otherLayer][(size_t) other].store(-1);
+                        learnedChannels[(size_t) otherLayer][(size_t) other].store(-1);
+                    }
+                }
             // A captured CC is a setup gesture, not a mute action. Mark any
             // matching mute assignments as already held so duplicate host/
             // standalone deliveries of this event cannot toggle them either.
