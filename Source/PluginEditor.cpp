@@ -28,6 +28,47 @@
  #pragma comment(lib, "psapi.lib")
 #endif
 
+
+#if JUCE_ANDROID
+namespace
+{
+// Android's document picker returns content URIs. Engines require seekable local
+// files, so stage the selected document in app-private storage without broad
+// storage permissions. Retain it for repeated getResult calls in one callback.
+juce::File androidChooserInput(const juce::FileChooser& chooser)
+{
+    const auto url = chooser.getURLResult();
+    if (url.isLocalFile()) return url.getLocalFile();
+    if (url.isEmpty()) return {};
+    static juce::String previousUrl;
+    static juce::File previousFile;
+    if (previousUrl == url.toString(false) && previousFile.existsAsFile()) return previousFile;
+    const auto directory = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+                               .getChildFile("ClassicPlayerImports");
+    if (directory.createDirectory().failed()) return {};
+    const auto name = juce::File::createLegalFileName(url.getFileName());
+    auto destination = directory.getNonexistentChildFile(name.isEmpty() ? "document" : name, {}, false);
+    auto input = url.createInputStream(juce::URL::InputStreamOptions(juce::URL::ParameterHandling::inAddress));
+    if (input == nullptr) return {};
+    bool copied = false;
+    {
+        juce::FileOutputStream output(destination);
+        if (output.openedOk())
+        {
+            const auto bytes = output.writeFromInputStream(*input, -1);
+            output.flush();
+            copied = bytes > 0 && output.getStatus().wasOk()
+                     && (input->getTotalLength() < 0 || bytes == input->getTotalLength());
+        }
+    }
+    if (!copied) { destination.deleteFile(); return {}; }
+    previousUrl = url.toString(false);
+    previousFile = destination;
+    return destination;
+}
+}
+#endif
+
 namespace
 {
 // Resident memory of this process in MiB (0 when the platform has no cheap query).
@@ -2772,8 +2813,16 @@ private:
                            | juce::FileBrowserComponent::canSelectFiles,
             [safe](const juce::FileChooser& selected)
             {
+   #if JUCE_ANDROID
+                if (safe == nullptr || androidChooserInput(selected) == juce::File{}) return;
+   #else
                 if (safe == nullptr || selected.getResult() == juce::File{}) return;
+   #endif
+   #if JUCE_ANDROID
+                const auto xml = juce::XmlDocument::parse(androidChooserInput(selected));
+   #else
                 const auto xml = juce::XmlDocument::parse(selected.getResult());
+   #endif
                 if (xml == nullptr)
                 {
                     safe->showInvalidPreset();
@@ -2808,7 +2857,11 @@ private:
                 juce::AlertWindow::showMessageBoxAsync(
                     juce::MessageBoxIconType::InfoIcon,
                     localizedUiText("Configuracao ADSR carregada", activeUiLanguage.load()),
+   #if JUCE_ANDROID
+                    androidChooserInput(selected).getFileName());
+   #else
                     selected.getResult().getFileName());
+   #endif
             });
     }
 
@@ -3421,8 +3474,16 @@ private:
             | juce::FileBrowserComponent::canSelectFiles,
             [safe](const juce::FileChooser& selected)
             {
+   #if JUCE_ANDROID
+                if (safe == nullptr || androidChooserInput(selected) == juce::File{}) return;
+   #else
                 if (safe == nullptr || selected.getResult() == juce::File{}) return;
+   #endif
+   #if JUCE_ANDROID
+                safe->readCurveFile(androidChooserInput(selected));
+   #else
                 safe->readCurveFile(selected.getResult());
+   #endif
             });
     }
 
@@ -3781,8 +3842,16 @@ private:
         chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
             [safe = juce::Component::SafePointer<NordBundleLibraryPanel>(this)](const juce::FileChooser& c)
             {
+   #if JUCE_ANDROID
+                if (safe == nullptr || !androidChooserInput(c).existsAsFile()) return;
+   #else
                 if (safe == nullptr || !c.getResult().existsAsFile()) return;
+   #endif
+   #if JUCE_ANDROID
+                const auto source = androidChooserInput(c); auto* processor = &safe->processor;
+   #else
                 const auto source = c.getResult(); auto* processor = &safe->processor;
+   #endif
                 safe->setBusy(true);
                 safe->deleteButton.setEnabled(false);
                 safe->status.setText("Importando banco...", juce::dontSendNotification);
@@ -3959,7 +4028,11 @@ public:
                                      | juce::FileBrowserComponent::canSelectFiles,
                 [this](const juce::FileChooser& fileChooser)
                 {
+   #if JUCE_ANDROID
+                    const auto source = androidChooserInput(fileChooser);
+   #else
                     const auto source = fileChooser.getResult();
+   #endif
                     if (!source.existsAsFile()) return;
                     juce::File imported;
                     auto result = isSampleLayer
@@ -3993,7 +4066,11 @@ public:
                 (const juce::FileChooser& picker)
                 {
                     if (safe == nullptr) return;
+   #if JUCE_ANDROID
+                    const auto source = androidChooserInput(picker);
+   #else
                     const auto source = picker.getResult();
+   #endif
                     if (!source.existsAsFile()) return;
                     safe->importBundleButton.setEnabled(false);
                     safe->bundlePool.addJob([safe, source]
@@ -5960,7 +6037,11 @@ public:
             chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                 [this](const juce::FileChooser& c)
                 {
+   #if JUCE_ANDROID
+                    const auto source = androidChooserInput(c);
+   #else
                     const auto source = c.getResult();
+   #endif
                     if (!source.existsAsFile()) return;
                     juce::File imported;
                     const auto result = processor.importSoundFont(source, selectedCategoryId(categoryBox), imported);
@@ -6724,7 +6805,11 @@ private:
                                  | juce::FileBrowserComponent::canSelectFiles,
             [this](const juce::FileChooser& chooser)
             {
+   #if JUCE_ANDROID
+                const auto file = androidChooserInput(chooser);
+   #else
                 const auto file = chooser.getResult();
+   #endif
                 if (file == juce::File{}) return;
                 importButton.setEnabled(false);
                 juce::File importedFile;
@@ -7131,7 +7216,11 @@ void ClassicPlayerAudioProcessorEditor::DrumPadPanel::chooseSample(int pad)
                              | juce::FileBrowserComponent::canSelectFiles,
         [this, pad](const juce::FileChooser& chooser)
         {
+   #if JUCE_ANDROID
+            const auto file = androidChooserInput(chooser);
+   #else
             const auto file = chooser.getResult();
+   #endif
             if (file.existsAsFile())
             {
                 const auto result = continuous() ? processor.continuousPads(layerIndex).load(pad,file) : processor.loadDrumPad(pad, file);
@@ -8179,8 +8268,16 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::loadLayerPreset()
                            | juce::FileBrowserComponent::canSelectFiles,
         [safe](const juce::FileChooser& chooser)
         {
+   #if JUCE_ANDROID
+            if (safe == nullptr || androidChooserInput(chooser) == juce::File{}) return;
+   #else
             if (safe == nullptr || chooser.getResult() == juce::File{}) return;
+   #endif
+   #if JUCE_ANDROID
+            const auto result = safe->processor.loadLayerPreset(safe->index, androidChooserInput(chooser));
+   #else
             const auto result = safe->processor.loadLayerPreset(safe->index, chooser.getResult());
+   #endif
             if (result.failed())
                 juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
                                                        "Falha ao importar preset",
@@ -8254,8 +8351,16 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::loadEffectPreset(
                            | juce::FileBrowserComponent::canSelectFiles,
         [safe, effect, onLoaded = std::move(onLoaded)](const juce::FileChooser& chooser)
         {
+   #if JUCE_ANDROID
+            if (safe == nullptr || androidChooserInput(chooser) == juce::File{}) return;
+   #else
             if (safe == nullptr || chooser.getResult() == juce::File{}) return;
+   #endif
+   #if JUCE_ANDROID
+            auto xml = juce::XmlDocument::parse(androidChooserInput(chooser));
+   #else
             auto xml = juce::XmlDocument::parse(chooser.getResult());
+   #endif
             if (xml == nullptr)
             {
                 juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
@@ -8495,7 +8600,11 @@ private:
         fileChooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
             [this, pad](const juce::FileChooser& chooser)
             {
+   #if JUCE_ANDROID
+                const auto file = androidChooserInput(chooser);
+   #else
                 const auto file = chooser.getResult();
+   #endif
                 if (!file.existsAsFile()) return;
                 const auto result = processor.padStrip().load(pad, file);
                 if (result.failed())
@@ -9638,7 +9747,11 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::chooseSoundFont()
                              juce::FileBrowserComponent::canSelectFiles,
         [this, isNord, isNordSample](const juce::FileChooser& chooser)
         {
+   #if JUCE_ANDROID
+            const auto file = androidChooserInput(chooser);
+   #else
             const auto file = chooser.getResult();
+   #endif
             if (file == juce::File{}) return;
             externalEditorWindow.reset();
             loadButton.setEnabled(false);
@@ -9711,7 +9824,11 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::chooseExternalInstrument()
                              | juce::FileBrowserComponent::canSelectDirectories,
         [this](const juce::FileChooser& chooser)
         {
+   #if JUCE_ANDROID
+            const auto file = androidChooserInput(chooser);
+   #else
             const auto file = chooser.getResult();
+   #endif
             if (file == juce::File{}) return;
             externalEditorWindow.reset();
             externalInstrumentButton.setEnabled(false);
@@ -9733,7 +9850,11 @@ void ClassicPlayerAudioProcessorEditor::LayerStrip::chooseDx7()
                              | juce::FileBrowserComponent::canSelectFiles,
         [this](const juce::FileChooser& chooser)
         {
+   #if JUCE_ANDROID
+            const auto file = androidChooserInput(chooser);
+   #else
             const auto file = chooser.getResult();
+   #endif
             if (file == juce::File{}) return;
             dx7Button.setEnabled(false);
             fileLabel.setText(localizedUiText("Importando DX7...", activeUiLanguage.load()), juce::dontSendNotification);
@@ -12330,7 +12451,11 @@ void ClassicPlayerAudioProcessorEditor::refreshUpdateNotice()
     const bool announce = latestUpdate.available && !updateDismissed;
     setButtonTextIfChanged(updateButton, localizedUiText(updateChecker.isChecking() ? "VERIFICANDO..."
         : announce ? "ATUALIZACAO DISPONIVEL" : "ATUALIZACOES", uiLanguage));
+   #if JUCE_ANDROID
+    updateButton.setEnabled(false);
+   #else
     updateButton.setEnabled(!updateChecker.isChecking());
+   #endif
     setButtonColourIfChanged(updateButton, juce::TextButton::buttonColourId,
                              juce::Colour(announce ? onAccent : panelLight));
     setButtonColourIfChanged(updateButton, juce::TextButton::textColourOffId,
@@ -12607,8 +12732,14 @@ void ClassicPlayerAudioProcessorEditor::chooseBackupFile(bool importing)
         | (importing ? 0 : juce::FileBrowserComponent::warnAboutOverwriting),
         [safe, importing](const juce::FileChooser& chooser)
     {
+   #if JUCE_ANDROID
+        if (safe == nullptr) return;
+        const auto selected = importing ? androidChooserInput(chooser) : chooser.getResult().withFileExtension(".zip");
+        if (selected == juce::File{}) return;
+   #else
         if (safe == nullptr || chooser.getResult() == juce::File{}) return;
         const auto selected = importing ? chooser.getResult() : chooser.getResult().withFileExtension(".zip");
+   #endif
         const auto begin = [safe, importing, selected]
         {
             if (safe == nullptr || safe->backupBusy) return;
@@ -12971,7 +13102,11 @@ void ClassicPlayerAudioProcessorEditor::importProgramFile()
         juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
         [this](const juce::FileChooser& chooser)
         {
+   #if JUCE_ANDROID
+            const auto source = androidChooserInput(chooser);
+   #else
             const auto source = chooser.getResult();
+   #endif
             if (!source.existsAsFile()) return;
 
             bool alreadyInLibrary = false;

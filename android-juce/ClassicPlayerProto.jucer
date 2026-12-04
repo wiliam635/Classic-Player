@@ -1,0 +1,125 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<JUCERPROJECT id="ClProto" name="Classic Player Proto" projectType="audioplug" version="3.1.0" companyName="Classic Keys" bundleIdentifier="com.classickeys.classicplayer.proto" pluginName="Classic Player Proto" pluginManufacturer="Classic Keys" pluginManufacturerCode="ClKy" pluginCode="ClPl" pluginFormats="buildStandalone" pluginCharacteristicsValue="pluginIsSynth,pluginWantsMidiIn" cppLanguageStandard="20" binaryDataNamespace="ClassicPlayerAssets" useAppConfig="1" jucerFormatVersion="1" defines="CLASSIC_PLAYER_VERSION=&quot;3.1.0&quot; CLASSIC_PLAYER_UPDATE_FEED_URL=&quot;&quot; MINIZ_NO_ZLIB_COMPATIBLE_NAMES=1 MINIZ_NO_STDIO=1 MINIZ_NO_TIME=1 JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1">
+  <MAINGROUP id="main" name="Classic Player Proto">
+    <FILE id="f807dacef9ae" name="PluginProcessor.cpp" file="../Source/PluginProcessor.cpp" compile="1" resource="0" />
+    <FILE id="fabbdf236fd5" name="PluginProcessor.h" file="../Source/PluginProcessor.h" compile="0" resource="0" />
+    <FILE id="4732cde3d978" name="PluginEditor.cpp" file="../Source/PluginEditor.cpp" compile="1" resource="0" />
+    <FILE id="acc66f0aa65e" name="PluginEditor.h" file="../Source/PluginEditor.h" compile="0" resource="0" />
+    <FILE id="01477939ebc2" name="UpdateChecker.cpp" file="../Source/UpdateChecker.cpp" compile="1" resource="0" />
+    <FILE id="465065edbb3e" name="UpdateChecker.h" file="../Source/UpdateChecker.h" compile="0" resource="0" />
+    <FILE id="5ffcebbb4460" name="Sf2Engine.cpp" file="../Source/Sf2Engine.cpp" compile="1" resource="0" />
+    <FILE id="fa954cf4bd84" name="Sf2Engine.h" file="../Source/Sf2Engine.h" compile="0" resource="0" />
+    <FILE id="44d0747a14d6" name="SampleEngine.cpp" file="../Source/SampleEngine.cpp" compile="1" resource="0" />
+    <FILE id="11c061ce9726" name="SampleEngine.h" file="../Source/SampleEngine.h" compile="0" resource="0" />
+    <FILE id="72b8cc5bff43" name="NordSampleDecoder.cpp" file="../Source/NordSampleDecoder.cpp" compile="1" resource="0" />
+    <FILE id="a1473810d2a8" name="NordSampleDecoder.h" file="../Source/NordSampleDecoder.h" compile="0" resource="0" />
+    <FILE id="30e21ab475b9" name="NordLegacySampleDecoder.cpp" file="../Source/NordLegacySampleDecoder.cpp" compile="1" resource="0" />
+    <FILE id="013b1aa2e0e8" name="NordLegacySampleDecoder.h" file="../Source/NordLegacySampleDecoder.h" compile="0" resource="0" />
+    <FILE id="67ef8cb04999" name="NordSampleExport.cpp" file="../Source/NordSampleExport.cpp" compile="1" resource="0" />
+    <FILE id="229763f78ccc" name="NordSampleExport.h" file="../Source/NordSampleExport.h" compile="0" resource="0" />
+    <FILE id="8bfc497e3469" name="NordSampleEngine.cpp" file="../Source/NordSampleEngine.cpp" compile="1" resource="0" />
+    <FILE id="d34eb55a9a34" name="NordSampleEngine.h" file="../Source/NordSampleEngine.h" compile="0" resource="0" />
+    <FILE id="1246d29f1e81" name="NordPianoDecoder.cpp" file="../Source/NordPianoDecoder.cpp" compile="1" resource="0" />
+    <FILE id="8707da83e9c5" name="NordPianoDecoder.h" file="../Source/NordPianoDecoder.h" compile="0" resource="0" />
+    <FILE id="40540807bc47" name="Dx7Engine.cpp" file="../Source/Dx7Engine.cpp" compile="1" resource="0" />
+    <FILE id="ebff0f3030cc" name="Dx7Engine.h" file="../Source/Dx7Engine.h" compile="0" resource="0" />
+    <FILE id="222824efd2a8" name="AnalogSynthEngine.cpp" file="../Source/AnalogSynthEngine.cpp" compile="1" resource="0" />
+    <FILE id="0008f5e771f6" name="AnalogSynthEngine.h" file="../Source/AnalogSynthEngine.h" compile="0" resource="0" />
+    <FILE id="7d1c29ad854b" name="ElectricPianoEngine.cpp" file="../Source/ElectricPianoEngine.cpp" compile="1" resource="0" />
+    <FILE id="fa0bdf672c59" name="ElectricPianoEngine.h" file="../Source/ElectricPianoEngine.h" compile="0" resource="0" />
+    <FILE id="a42031468e6c" name="ElectricPiano.cpp" file="../Source/ElectricPiano/ElectricPiano.cpp" compile="1" resource="0" />
+    <FILE id="ab742f10ac55" name="ElectricPiano.h" file="../Source/ElectricPiano/ElectricPiano.h" compile="0" resource="0" />
+    <FILE id="945ac6e59b01" name="HammondEngine.cpp" file="../Source/HammondEngine.cpp" compile="1" resource="0" />
+    <FILE id="db99f475c067" name="HammondEngine.h" file="../Source/HammondEngine.h" compile="0" resource="0" />
+    <FILE id="387594d7df40" name="OrganEngine.cpp" file="../Source/ClassicB3/OrganEngine.cpp" compile="1" resource="0" />
+    <FILE id="e06ceb24edd6" name="OrganEngine.h" file="../Source/ClassicB3/OrganEngine.h" compile="0" resource="0" />
+    <FILE id="0c27eaae6c11" name="NordOrganEngine.cpp" file="../Source/NordOrganEngine.cpp" compile="1" resource="0" />
+    <FILE id="44e7696b546f" name="NordOrganEngine.h" file="../Source/NordOrganEngine.h" compile="0" resource="0" />
+    <FILE id="e06bea81f055" name="dx7note.cc" file="../third_party/msfa/dx7note.cc" compile="1" resource="0" />
+    <FILE id="bff265600a55" name="env.cc" file="../third_party/msfa/env.cc" compile="1" resource="0" />
+    <FILE id="6ca330168e94" name="exp2.cc" file="../third_party/msfa/exp2.cc" compile="1" resource="0" />
+    <FILE id="8f335b8c8857" name="fm_core.cc" file="../third_party/msfa/fm_core.cc" compile="1" resource="0" />
+    <FILE id="571f553ebd5a" name="fm_op_kernel.cc" file="../third_party/msfa/fm_op_kernel.cc" compile="1" resource="0" />
+    <FILE id="17ac86bc9ddc" name="freqlut.cc" file="../third_party/msfa/freqlut.cc" compile="1" resource="0" />
+    <FILE id="082862e6bbe1" name="pitchenv.cc" file="../third_party/msfa/pitchenv.cc" compile="1" resource="0" />
+    <FILE id="7be0512b11a7" name="porta.cpp" file="../third_party/msfa/porta.cpp" compile="1" resource="0" />
+    <FILE id="d13e86600305" name="sin.cc" file="../third_party/msfa/sin.cc" compile="1" resource="0" />
+    <FILE id="198a6f6676ce" name="tuning.cc" file="../third_party/msfa/tuning.cc" compile="1" resource="0" />
+    <FILE id="74a1c4b2d37d" name="ExternalInstrumentHost.cpp" file="../Source/ExternalInstrumentHost.cpp" compile="1" resource="0" />
+    <FILE id="9c8dfa80e9a7" name="ExternalInstrumentHost.h" file="../Source/ExternalInstrumentHost.h" compile="0" resource="0" />
+    <FILE id="3a36628b57f5" name="LicenseVerifier.cpp" file="../Source/LicenseVerifier.cpp" compile="1" resource="0" />
+    <FILE id="f6d63c4ff25e" name="LicenseVerifier.h" file="../Source/LicenseVerifier.h" compile="0" resource="0" />
+    <FILE id="fe3a19da7db6" name="ChordDetector.cpp" file="../Source/ChordDetector.cpp" compile="1" resource="0" />
+    <FILE id="ba9a4fe4729b" name="ChordDetector.h" file="../Source/ChordDetector.h" compile="0" resource="0" />
+    <FILE id="66b195bd96fc" name="NativeStandaloneApp.cpp" file="../Source/NativeStandaloneApp.cpp" compile="1" resource="0" />
+    <FILE id="273331b8b8c0" name="miniz.c" file="../third_party/miniz/miniz.c" compile="1" resource="0" />
+    <FILE id="5775eb7e982d" name="miniz_zip.c" file="../third_party/miniz/miniz_zip.c" compile="1" resource="0" />
+    <FILE id="e83de81dfecc" name="miniz_tdef.c" file="../third_party/miniz/miniz_tdef.c" compile="1" resource="0" />
+    <FILE id="a7cc2f4997f1" name="miniz_tinfl.c" file="../third_party/miniz/miniz_tinfl.c" compile="1" resource="0" />
+    <FILE id="1db6265dc07b" name="classic-player-license-public.pem" file="../Resources/classic-player-license-public.pem" compile="0" resource="1" />
+    <FILE id="2b76c5c44b90" name="classic-player-app-icon.png" file="../Resources/classic-player-app-icon.png" compile="0" resource="1" />
+    <FILE id="9071a1374dc7" name="drawbar-ivory.png" file="../Resources/Hammond/drawbar-ivory.png" compile="0" resource="1" />
+    <FILE id="88b2c8068cf8" name="drawbar-black.png" file="../Resources/Hammond/drawbar-black.png" compile="0" resource="1" />
+    <FILE id="4fe89ac5af76" name="drawbar-red.png" file="../Resources/Hammond/drawbar-red.png" compile="0" resource="1" />
+    <FILE id="c45f420401c2" name="classic-keys-logo.jpeg" file="../Resources/WebUI/classic-keys-logo.jpeg" compile="0" resource="1" />
+    <FILE id="93566600d188" name="willam-silva-logo.png" file="../Resources/WebUI/willam-silva-logo.png" compile="0" resource="1" />
+    <FILE id="df9bee27e95a" name="piano-acustico.png" file="../Resources/CategoryArt/piano-acustico.png" compile="0" resource="1" />
+    <FILE id="49624c2603de" name="piano-eletrico.png" file="../Resources/CategoryArt/piano-eletrico.png" compile="0" resource="1" />
+    <FILE id="b38d03942627" name="rhodes-stage.jpg" file="../Resources/CategoryArt/rhodes-stage.jpg" compile="0" resource="1" />
+    <FILE id="bbe413135c0b" name="piano-dx.jpeg" file="../Resources/CategoryArt/piano-dx.jpeg" compile="0" resource="1" />
+    <FILE id="7a98df7e49b7" name="piano-nord.png" file="../Resources/CategoryArt/piano-nord.png" compile="0" resource="1" />
+    <FILE id="3ee22cbd9738" name="strings.png" file="../Resources/CategoryArt/strings.png" compile="0" resource="1" />
+    <FILE id="5ca4b42de232" name="pad.png" file="../Resources/CategoryArt/pad.png" compile="0" resource="1" />
+    <FILE id="91232db6da57" name="synth.png" file="../Resources/CategoryArt/synth.png" compile="0" resource="1" />
+    <FILE id="509b34dc04e4" name="brass.png" file="../Resources/CategoryArt/brass.png" compile="0" resource="1" />
+    <FILE id="3f3bbf76377b" name="organ.png" file="../Resources/CategoryArt/organ.png" compile="0" resource="1" />
+    <FILE id="3fc9443dc17c" name="guitar.png" file="../Resources/CategoryArt/guitar.png" compile="0" resource="1" />
+    <FILE id="5266b19cde5c" name="bass.png" file="../Resources/CategoryArt/bass.png" compile="0" resource="1" />
+    <FILE id="96c722b252d3" name="bells.png" file="../Resources/CategoryArt/bells.png" compile="0" resource="1" />
+    <FILE id="4141316b6e3b" name="efeitos.png" file="../Resources/CategoryArt/efeitos.png" compile="0" resource="1" />
+    <FILE id="f71eca09220c" name="outros.png" file="../Resources/CategoryArt/outros.png" compile="0" resource="1" />
+    <FILE id="0947b9f8a59f" name="Classic Keys DX7 - Divine Masquerade 1.syx" file="../Resources/DX7/Classic Keys DX7 - Divine Masquerade 1.syx" compile="0" resource="1" />
+    <FILE id="02c1cf164980" name="Classic Keys DX7 - Divine Masquerade 2.syx" file="../Resources/DX7/Classic Keys DX7 - Divine Masquerade 2.syx" compile="0" resource="1" />
+    <FILE id="c14d639e2975" name="factory-pads.zip" file="../android-juce/factory-pads.zip" compile="0" resource="1" />
+  </MAINGROUP>
+  <EXPORTFORMATS>
+    <ANDROIDSTUDIO targetFolder="Builds/Android" androidMinimumSDK="26" androidTargetSDK="35" androidScreenOrientation="landscape" androidInternetNeeded="1" androidExternalWriteNeeded="0" androidReadMediaAudioPermission="0" androidReadMediaImagesPermission="0" androidReadMediaVideoPermission="0" androidPushNotifications="0" androidKeyStore="../../../proto-debug.keystore" androidKeyStorePass="android" androidKeyAlias="androiddebugkey" androidKeyAliasPass="android" androidCustomAppBuildGradleContent="java.toolchain.languageVersion = JavaLanguageVersion.of(17)">
+      <CONFIGURATIONS>
+        <CONFIGURATION name="Release" isDebug="0" optimisation="3" androidArchitectures="arm64-v8a" headerPath="include;../third_party/msfa;../third_party/miniz" />
+      </CONFIGURATIONS>
+      <MODULEPATHS>
+        <MODULEPATH id="juce_core" path="vendor/JUCE/modules" />
+        <MODULEPATH id="juce_events" path="vendor/JUCE/modules" />
+        <MODULEPATH id="juce_data_structures" path="vendor/JUCE/modules" />
+        <MODULEPATH id="juce_graphics" path="vendor/JUCE/modules" />
+        <MODULEPATH id="juce_gui_basics" path="vendor/JUCE/modules" />
+        <MODULEPATH id="juce_gui_extra" path="vendor/JUCE/modules" />
+        <MODULEPATH id="juce_audio_basics" path="vendor/JUCE/modules" />
+        <MODULEPATH id="juce_audio_devices" path="vendor/JUCE/modules" />
+        <MODULEPATH id="juce_audio_formats" path="vendor/JUCE/modules" />
+        <MODULEPATH id="juce_audio_processors_headless" path="vendor/JUCE/modules" />
+        <MODULEPATH id="juce_audio_processors" path="vendor/JUCE/modules" />
+        <MODULEPATH id="juce_audio_utils" path="vendor/JUCE/modules" />
+        <MODULEPATH id="juce_audio_plugin_client" path="vendor/JUCE/modules" />
+        <MODULEPATH id="juce_dsp" path="vendor/JUCE/modules" />
+      </MODULEPATHS>
+    </ANDROIDSTUDIO>
+  </EXPORTFORMATS>
+  <MODULES>
+    <MODULE id="juce_core" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_events" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_data_structures" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_graphics" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_gui_basics" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_gui_extra" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_audio_basics" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_audio_devices" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_audio_formats" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_audio_processors_headless" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_audio_processors" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_audio_utils" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_audio_plugin_client" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+    <MODULE id="juce_dsp" showAllCode="1" useLocalCopy="0" useGlobalPath="0" />
+  </MODULES>
+  <JUCEOPTIONS JUCE_WEB_BROWSER="0" JUCE_USE_CURL="0" JUCE_PLUGINHOST_VST3="0" JUCE_PLUGINHOST_AU="0" JUCE_ASIO="0" JUCE_VST3_CAN_REPLACE_VST2="0" JUCE_USE_ANDROID_OBOE="1" />
+</JUCERPROJECT>

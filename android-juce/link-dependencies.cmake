@@ -1,0 +1,13 @@
+# Included after the Android CMake project emitted by Projucer.
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE BOTH)
+find_package(FluidSynth CONFIG REQUIRED)
+find_package(OpenSSL REQUIRED)
+if(TARGET FluidSynth::libfluidsynth)
+    set(proto_fluid FluidSynth::libfluidsynth)
+elseif(TARGET fluidsynth)
+    set(proto_fluid fluidsynth)
+else()
+    message(FATAL_ERROR "FluidSynth target unavailable")
+endif()
+target_link_libraries(juce_jni PRIVATE ${proto_fluid} OpenSSL::Crypto)
+target_compile_options(juce_jni PRIVATE -O3)

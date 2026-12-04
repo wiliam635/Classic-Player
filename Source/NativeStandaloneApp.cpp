@@ -101,7 +101,11 @@ private:
         channels.addArray(configurations, juce::numElementsInArray(configurations));
        #endif
         return std::make_unique<juce::StandalonePluginHolder>(properties.getUserSettings(), false,
+           #if JUCE_ANDROID
+            juce::String{}, nullptr, channels, true);
+           #else
             juce::String{}, nullptr, channels, false);
+           #endif
     }
 
     juce::ApplicationProperties properties;

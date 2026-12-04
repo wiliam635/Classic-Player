@@ -43,6 +43,9 @@ ClassicPlayerUpdateChecker::Result ClassicPlayerUpdateChecker::parseManifest(
 
 bool ClassicPlayerUpdateChecker::start()
 {
+   #if JUCE_ANDROID
+    return false;
+   #else
     bool idle = false;
     if (!state->checking.compare_exchange_strong(idle, true)) return false;
     state->completed.store(false);
@@ -93,6 +96,7 @@ bool ClassicPlayerUpdateChecker::start()
         return false;
     }
     return true;
+   #endif
 }
 bool ClassicPlayerUpdateChecker::takeResult(Result& result)
 {

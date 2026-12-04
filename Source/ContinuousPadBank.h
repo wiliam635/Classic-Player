@@ -2,6 +2,9 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "LayerEffects.h"
+#if JUCE_ANDROID
+ #include "ClassicPlayerAssets.h"
+#endif
 #include <atomic>
 #include <array>
 #include <cmath>
@@ -534,6 +537,23 @@ private:
 
     static juce::File factoryResourceDirectory()
     {
+       #if JUCE_ANDROID
+        static const auto androidFactoryDirectory = []
+        {
+            const auto destination = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+                                         .getChildFile("FactoryPads-3.1.0");
+            if (destination.getChildFile(".complete").existsAsFile()) return destination;
+            int size = 0;
+            const auto* data = ClassicPlayerAssets::getNamedResource("factorypads_zip", size);
+            if (data == nullptr || destination.createDirectory().failed()) return juce::File{};
+            juce::ZipFile archive(new juce::MemoryInputStream(data, static_cast<size_t>(size), false), true);
+            if (archive.uncompressTo(destination).failed()) return juce::File{};
+            destination.getChildFile(".complete").replaceWithText("3.1.0");
+            return destination;
+        }();
+        return androidFactoryDirectory;
+       #endif
+
         juce::File moduleFile;
 #if JUCE_MAC || JUCE_LINUX
         Dl_info info{};

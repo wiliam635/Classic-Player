@@ -1,0 +1,8 @@
+/vendor/
+/Builds/
+/JuceLibraryCode/
+/vcpkg_installed/
+/proto-debug.keystore
+*.log
+/dependency-lock.txt
+/factory-pads.zip
