@@ -38,6 +38,18 @@ public class MidiLearnRegressionTest {
                 (status, data1, data2, time) -> messages.add(new Message(status,data1,data2,time)));
     }
 
+    @Test public void arrowReassignmentReplacesOldFunctionOnSameChannel(){
+        MidiLearnMapping.save(preferences,0,4,72,2);
+        MidiLearnMapping.save(preferences,0,5,72,2);
+        assertFalse(MidiLearnMapping.load(preferences,0,4).matches(72,2));
+        assertTrue(MidiLearnMapping.load(preferences,0,5).matches(72,2));
+        MidiLearnMapping.save(preferences,0,4,72,2);
+        assertFalse(MidiLearnMapping.load(preferences,0,5).matches(72,2));
+        MidiLearnMapping.save(preferences,0,6,72,3);
+        assertTrue(MidiLearnMapping.load(preferences,0,4).matches(72,2));
+        assertTrue(MidiLearnMapping.load(preferences,0,6).matches(72,3));
+    }
+
     @Test public void controllerValuesSurviveSplitPacketsAndRunningStatus() {
         accept(new byte[]{(byte)0xb4,72}, 100);
         assertTrue(messages.isEmpty());

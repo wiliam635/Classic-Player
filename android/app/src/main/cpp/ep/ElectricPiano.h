@@ -26,13 +26,14 @@ public:
     void reset() noexcept;
     void allNotesOff(int channel, bool immediate) noexcept;
     void setRelease(double scale) noexcept;
+    void setVoicing(float tuning,float noise,float timbre,float hardness,float strike,float model) noexcept { tuning_=tuning;noise_=noise;timbre_=timbre;hardness_=hardness;strike_=strike;model_=model; }
     void setChannelGain(int channel, float gain) noexcept;
     void noteOn(int note, float velocity, int channel=0) noexcept;
     void noteOff(int note, int channel=0) noexcept;
     void pitchBend(int channel,int value) noexcept;
+    void setVoiceLimit(int limit) noexcept;
     void sustain(bool down, int channel=0) noexcept;
     void process(float* mono, int n) noexcept;
-    void setVoiceLimit(int limit) noexcept;
     int activeVoices() const noexcept;
     double eqMagnitude(double frequency) const noexcept;
     double targetMagnitude(double frequency) const noexcept;
@@ -57,8 +58,9 @@ private:
         std::array<Biquad,4> anti;
     };
     std::array<double,16> bend_{};
-    void retune(Voice& v) noexcept;
+    void retune(Voice&) noexcept;
     int voiceLimit_=64;
+    float tuning_=0,noise_=0,timbre_=0,hardness_=0,strike_=0,model_=4;
     Parameters base_;
     std::array<Parameters,128> notes_{};
     std::array<Voice,64> voices_{};

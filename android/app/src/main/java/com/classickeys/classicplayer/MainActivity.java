@@ -219,7 +219,9 @@ public final class MainActivity extends Activity {
                     screen.setMidiStatus("MIDI: CC 120–127 são comandos reservados; mova outro controle");
                     return;
                 }
-                getSharedPreferences("midi_learn",MODE_PRIVATE).edit()
+                SharedPreferences legacyLearn=getSharedPreferences("midi_learn",MODE_PRIVATE);
+                if(pendingLearnTarget<6)for(int t=5;t<7;t++)if(MidiLearnMapping.load(legacyLearn,pendingLearnTarget,t).matches(first,channel))MidiLearnMapping.clear(legacyLearn,pendingLearnTarget,t);
+                legacyLearn.edit()
                         .putInt("cc_"+pendingLearnTarget,first)
                         .putInt("cc_channel_"+pendingLearnTarget,channel).apply();
                 screen.setMidiStatus("MIDI: CC "+first+" · CH "+(channel+1)+" aprendido"); pendingLearnTarget=-1; return;
@@ -232,7 +234,7 @@ public final class MainActivity extends Activity {
                 mainHandler.post(()->{
                     if(closing||screen==null)return;
                     SharedPreferences.Editor e=getSharedPreferences("layers",MODE_PRIVATE).edit();
-                    for(int l=0;l<6;l++)if("RHODES".equals(screen.engineName(l))&&screen.modulationEnabled[l]&&(screen.routeChannel[l]<0||screen.routeChannel[l]==wheelChannel))e.putFloat("ep_control_"+l+"_5",wheelValue/127f);
+                    for(int l=0;l<6;l++)if("RHODES".equals(screen.engineName(l))&&screen.modulationEnabled[l]&&(screen.routeChannel[l]<0||screen.routeChannel[l]==wheelChannel))e.putFloat("ep_control_"+l+"_16",.2f+11.8f*wheelValue/127f);
                     e.apply();
                 });
             }
@@ -346,11 +348,19 @@ public final class MainActivity extends Activity {
 
     private void saveLayerLearnCandidate(int layer,int target,MidiLearnCandidate candidate,Button button){
         SharedPreferences preferences=getSharedPreferences("midi_learn",MODE_PRIVATE);
+        if(target>=5){
+            int oldChannel=preferences.getInt("cc_channel_"+layer,-1);
+            if(preferences.getInt("cc_"+layer,-1)==candidate.cc&&(oldChannel<0||oldChannel==candidate.channel))preferences.edit().remove("cc_"+layer).remove("cc_channel_"+layer).apply();
+            SharedPreferences kp=getSharedPreferences("knob_cc",MODE_PRIVATE);SharedPreferences.Editor ke=kp.edit();
+            for(java.util.Map.Entry<String,?> entry:kp.getAll().entrySet())if(entry.getKey().startsWith("CAMADA "+(layer+1)+" ·")){
+                String[] parts=String.valueOf(entry.getValue()).split(",");try{if(Integer.parseInt(parts[0])==candidate.cc&&(parts.length<2||Integer.parseInt(parts[1])<0||Integer.parseInt(parts[1])==candidate.channel))ke.remove(entry.getKey());}catch(NumberFormatException ignored){}
+            }ke.apply();loadKnobCcMap();
+        }
         MidiLearnMapping.save(preferences,layer,target,candidate.cc,candidate.channel);
         if(target==4)learnedMuteCcDown[layer][candidate.channel][candidate.cc]=candidate.last>=64;
         if(target==5||target==6)learnedStepDown[layer][target-5][candidate.channel]=candidate.last>=64;
         if(button!=null)button.setText(layerLearnLabel(layer,target));
-        screen.setMidiStatus("MIDI: layer "+(layer+1)+" "+candidate.label()+" aprendido");
+        screen.setMidiStatus("MIDI: layer "+(layer+1)+" "+new String[]{"VOLUME","CUTOFF","REVERB","COMP","MUTE","TIMBRE ANTERIOR","PRÓXIMO TIMBRE"}[target]+" · "+candidate.label()+" aprendido");
         android.widget.Toast.makeText(this,"ATRIBUÍDO: "+candidate.label(),android.widget.Toast.LENGTH_SHORT).show();
     }
 
@@ -915,6 +925,8 @@ public final class MainActivity extends Activity {
         }
     }
     private void saveKnobCc(String key,int cc,int channel){
+        SharedPreferences mp=getSharedPreferences("midi_learn",MODE_PRIVATE);
+        for(int l=0;l<6;l++)if(key.startsWith("CAMADA "+(l+1)+" ·"))for(int t=5;t<7;t++)if(MidiLearnMapping.load(mp,l,t).matches(cc,channel))MidiLearnMapping.clear(mp,l,t);
         getSharedPreferences("knob_cc",MODE_PRIVATE).edit().putString(key,cc+","+channel).apply();
         loadKnobCcMap();
     }
@@ -1923,14 +1935,22 @@ public final class MainActivity extends Activity {
 
     private static final String[] EP_NAMES={"Clássico","Suitcase","Brilhante","Suave","Bark","Vari-Pan","Estúdio"};
     private static final float[][] EP_PRESETS={{.75f,0,.65f,0,.2173913f,0},{.78f,0,.55f,.08f,.26f,.25f},{.70f,0,.94f,.05f,.2173913f,0},{.82f,0,.30f,0,.13f,0},{.68f,0,.73f,.55f,.2173913f,0},{.75f,0,.63f,.10f,.3043478f,.8f},{.72f,0,.77f,.03f,.2173913f,0}};
+
+    private static final int EP_COUNT=55;
+    private static final String[] EP_PANEL_NAMES={"Volume","Envelope","Drive","Preamp Ligado","EQ Low","EQ Mid Gain","EQ Mid Freq","EQ High","Vari-Pan Ligado","Vari-Pan Sync","Vari-Pan Rate","Vari-Pan Depth","Vari-Pan Onda","Vari-Pan Suavizar","Comp Ligado","Comp Makeup","Comp Amount","Comp Threshold","Chorus Ligado","Chorus Sync","Chorus Rate","Chorus Depth","Chorus Delay","Chorus Spread","Phaser Ligado","Phaser Sync","Phaser Rate","Phaser Depth","Phaser Resonance","Phaser Spread","Delay Ligado","Delay Sync","Delay Time","Delay Feedback","Delay Mix","Delay Ping-Pong","Tuning","Mech Noise","Timbre Shift","Hammer Hardness","Strike Point","Release","Velocity Curve","Velocity Depth","Pedal Noise","Level","Amp / Cab","Mic","Modelo"};
+    private static final float[] EP_PANEL_MIN={0.f,0.f,0.f,0.f,-15.f,-15.f,100.f,-15.f,0.f,0.f,0.2f,0.f,0.f,0.f,0.f,0.f,0.f,-36.f,0.f,0.f,0.05f,0.f,2.f,0.f,0.f,0.f,0.05f,0.f,0.f,0.f,0.f,0.f,30.f,0.f,0.f,0.f,-50.f,-50.f,-12.f,-100.f,-50.f,-80.f,-5.f,0.f,0.f,-20.f,0.f,0.f,0.f};
+    private static final float[] EP_PANEL_MAX={1.f,1.f,1.f,1.f,15.f,15.f,2000.f,15.f,1.f,1.f,12.f,1.f,3.f,1.f,1.f,18.f,1.f,0.f,1.f,1.f,8.f,1.f,30.f,1.f,1.f,1.f,8.f,1.f,0.9f,1.f,1.f,1.f,1000.f,0.92f,1.f,1.f,50.f,20.f,12.f,100.f,50.f,400.f,5.f,1.f,1.f,20.f,2.f,1.f,5.f};
+    private static final float[] EP_PANEL_DEFAULT={0.75f,0.f,0.f,0.f,0.f,0.f,500.f,0.f,0.f,0.f,4.2f,0.65f,3.f,0.25f,0.f,4.f,0.5f,-18.f,0.f,0.f,0.8f,0.5f,9.f,0.7f,0.f,0.f,0.5f,0.7f,0.4f,0.5f,0.f,0.f,360.f,0.35f,0.25f,0.f,0.f,0.f,0.f,0.f,0.f,0.f,0.f,1.f,0.35f,0.f,0.f,0.f,4.f};
+    private static final float[] EP_PANEL_STEP={0.f,0.f,0.f,1.f,0.f,0.f,0.f,0.f,1.f,1.f,0.f,0.f,1.f,0.f,1.f,0.f,0.f,0.f,1.f,1.f,0.f,0.f,0.f,0.f,1.f,1.f,0.f,0.f,0.f,0.f,1.f,1.f,0.f,0.f,0.f,1.f,0.f,0.f,0.f,0.f,0.f,0.f,0.f,0.f,0.f,0.f,1.f,1.f,1.f};
     private float[] electricPianoControls(int layer){
         SharedPreferences p=getSharedPreferences("layers",MODE_PRIVATE);int preset=Math.max(0,Math.min(6,p.getInt("ep_preset_"+layer,0)));
-        float[] values=EP_PRESETS[preset].clone();for(int k=0;k<6;k++)values[k]=p.getFloat("ep_control_"+layer+"_"+k,values[k]);return values;
+        float[] values=new float[EP_COUNT];System.arraycopy(EP_PRESETS[preset],0,values,0,6);for(int k=6;k<EP_COUNT;k++)values[k]=EP_PANEL_DEFAULT[k-6];for(int k=0;k<EP_COUNT;k++)values[k]=p.getFloat("ep_control_"+layer+"_"+k,values[k]);return values;
     }
     private void electricPianoPreset(int layer,int preset){
         preset=Math.floorMod(preset,7);SharedPreferences.Editor e=getSharedPreferences("layers",MODE_PRIVATE).edit().putInt("ep_preset_"+layer,preset);
-        for(int k=0;k<6;k++)e.putFloat("ep_control_"+layer+"_"+k,EP_PRESETS[preset][k]);e.apply();
-        audioEngine.setElectricPianoControls(layer,EP_PRESETS[preset]);screen.setPresetName(layer,EP_NAMES[preset]);
+        float[] values=new float[EP_COUNT];System.arraycopy(EP_PRESETS[preset],0,values,0,6);for(int k=6;k<EP_COUNT;k++)values[k]=EP_PANEL_DEFAULT[k-6];values[14]=1;if(values[5]>0){values[16]=.5f+11.5f*values[4];values[17]=values[5];values[5]=0;}
+        for(int k=0;k<EP_COUNT;k++)e.putFloat("ep_control_"+layer+"_"+k,values[k]);e.apply();
+        audioEngine.setElectricPianoControls(layer,values);screen.setPresetName(layer,EP_NAMES[preset]);
     }
     private void activateElectricPiano(int layer){
         final int request=audioEngine.beginLayerLoad(layer);
@@ -1951,15 +1971,24 @@ public final class MainActivity extends Activity {
                 which->electricPianoPreset(layer,which),"TROCAR MOTOR",()->panicAndChooseLayerSource(layer));
     }
     private void buildElectricPianoControls(int layer,LinearLayout body){
-        float[] values=electricPianoControls(layer);String[] names={"VOLUME","RELEASE","TIMBRE","BARK","VARI-PAN RATE","DEPTH"};
+        EditorUi.knobScope="CAMADA "+(layer+1)+" · RHODES";
+        float[] values=electricPianoControls(layer);String[] names={"VOLUME LEGADO","RELEASE LEGADO","BRILHO LEGADO","BARK LEGADO","RATE LEGADO","DEPTH LEGADO"};
         for(int row=0;row<2;row++){LinearLayout knobs=EditorUi.knobRow(body);for(int n=row*3;n<row*3+3;n++){
             final int k=n;float low=k==4?.5f:0,high=k==4?12:100;
             EditorUi.knob(knobs,names[k],k==4?.5f+11.5f*values[k]:100*values[k],low,high,k==4?" Hz":" %",v->{
                 values[k]=k==4?(v-.5f)/11.5f:v/100;
                 getSharedPreferences("layers",MODE_PRIVATE).edit().putFloat("ep_control_"+layer+"_"+k,values[k]).apply();
-                audioEngine.setElectricPianoControls(layer,values);
+                audioEngine.setElectricPianoControls(layer,electricPianoControls(layer));
             });
         }}
+        body.addView(EditorUi.label(this,"Foto: Rhodes Mark III · Fetz / Wikimedia Commons · domínio público",10));
+        String[] sections={"PRÉ / EQ","VARI-PAN","COMPRESSOR","CHORUS","PHASER","DELAY","VOICING / AMP"};int[] starts={0,8,14,18,24,30,36,49};
+        for(int section=0;section<sections.length;section++){
+            LinearLayout box=EditorUi.column(this);body.addView(box);box.addView(EditorUi.label(this,sections[section],13));LinearLayout row=null;
+            for(int i=starts[section];i<starts[section+1];i++){if((i-starts[section])%3==0)row=EditorUi.knobRow(box);final int n=i,k=i+6;
+                EditorUi.knob(row,EP_PANEL_NAMES[n],values[k],EP_PANEL_MIN[n],EP_PANEL_MAX[n],"",v->{values[k]=EP_PANEL_STEP[n]>0?Math.round(v):v;getSharedPreferences("layers",MODE_PRIVATE).edit().putFloat("ep_control_"+layer+"_"+k,values[k]).apply();audioEngine.setElectricPianoControls(layer,electricPianoControls(layer));});
+            }
+        }
     }
 
     private void stepLayerPreset(int layer,int direction){
@@ -2161,7 +2190,7 @@ public final class MainActivity extends Activity {
         new EditorUi.Alert(this).setTitle("SALVAR NO LIVE SET "+(slot+1)).setView(input)
                 .setPositiveButton("SALVAR",(d,w)->{
                     SharedPreferences layers=getSharedPreferences("layers",MODE_PRIVATE),live=getSharedPreferences("live_set",MODE_PRIVATE);SharedPreferences.Editor e=live.edit();
-                    String root="bank_"+bank+"_slot_"+slot;e.putInt(root+"_version",14).putFloat(root+"_master",screen.masterVolume);for(int layer=0;layer<6;layer++){String p=root+"_"+layer+"_";e.putInt(p+"engine",layers.getInt("engine_"+layer,0));e.putString(p+"sf2",layers.getString("sf2_"+layer,null));e.putString(p+"dx7",layers.getString("dx7_"+layer,null));e.putString(p+"npno",layers.getString("npno_"+layer,null));e.putString(p+"nsmp",layers.getString("nsmp_"+layer,null));e.putString(p+"nordCategory",layers.getString("nord_category_"+layer,NORD_CATEGORIES[0]));e.putInt(p+"nordEq",layers.getInt("nord_eq_mode_"+layer,-1));e.putString(p+"name",layers.getString("name_"+layer,null));e.putInt(p+"preset",layers.getInt("preset_"+layer,0));e.putInt(p+"dx7_patch",layers.getInt("dx7_patch_"+layer,0));e.putInt(p+"analog",layers.getInt("analog_preset_"+layer,0));e.putInt(p+"hammond",layers.getInt("hammond_preset_"+layer,0));e.putInt(p+"epPreset",layers.getInt("ep_preset_"+layer,0));for(int k=0;k<6;k++)e.putFloat(p+"epControl"+k,electricPianoControls(layer)[k]);e.putFloat(p+"volume",screen.layerVolumes[layer]).putFloat(p+"pan",screen.layerPan[layer]).putBoolean(p+"muted",screen.muted[layer]).putBoolean(p+"solo",screen.solo[layer]).putBoolean(p+"modulation",screen.modulationEnabled[layer]);}
+                    String root="bank_"+bank+"_slot_"+slot;e.putInt(root+"_version",14).putFloat(root+"_master",screen.masterVolume);for(int layer=0;layer<6;layer++){String p=root+"_"+layer+"_";e.putInt(p+"engine",layers.getInt("engine_"+layer,0));e.putString(p+"sf2",layers.getString("sf2_"+layer,null));e.putString(p+"dx7",layers.getString("dx7_"+layer,null));e.putString(p+"npno",layers.getString("npno_"+layer,null));e.putString(p+"nsmp",layers.getString("nsmp_"+layer,null));e.putString(p+"nordCategory",layers.getString("nord_category_"+layer,NORD_CATEGORIES[0]));e.putInt(p+"nordEq",layers.getInt("nord_eq_mode_"+layer,-1));e.putString(p+"name",layers.getString("name_"+layer,null));e.putInt(p+"preset",layers.getInt("preset_"+layer,0));e.putInt(p+"dx7_patch",layers.getInt("dx7_patch_"+layer,0));e.putInt(p+"analog",layers.getInt("analog_preset_"+layer,0));e.putInt(p+"hammond",layers.getInt("hammond_preset_"+layer,0));e.putInt(p+"epPreset",layers.getInt("ep_preset_"+layer,0));for(int k=0;k<EP_COUNT;k++)e.putFloat(p+"epControl"+k,electricPianoControls(layer)[k]);e.putFloat(p+"volume",screen.layerVolumes[layer]).putFloat(p+"pan",screen.layerPan[layer]).putBoolean(p+"muted",screen.muted[layer]).putBoolean(p+"solo",screen.solo[layer]).putBoolean(p+"modulation",screen.modulationEnabled[layer]);}
                     SharedPreferences pads=getSharedPreferences("pads",MODE_PRIVATE);e.putFloat(root+"_pad_fade",pads.getFloat("crossfade_seconds",1f)).putInt(root+"_pad_stop_cc",pads.getInt("pad_stop_cc",-1));for(int pad=0;pad<12;pad++){e.putString(root+"_drum_pad_"+pad,pads.getString(padSampleKey(false,pad),null)).putString(root+"_continuous_pad_"+pad,pads.getString(padSampleKey(true,pad),null)).putString(root+"_drum_pad_name_"+pad,pads.getString(padNameKey(false,pad),null)).putString(root+"_continuous_pad_name_"+pad,pads.getString(padNameKey(true,pad),null)).putInt(root+"_pad_note_"+pad,pads.getInt("pad_note_"+pad,36+pad)).putInt(root+"_pad_cc_"+pad,pads.getInt("pad_cc_"+pad,-1));}
                     e.putInt(root+"_version",14).putFloat(root+"_reverb",screen.masterReverb).putFloat(root+"_chorus",screen.masterChorus);
                     SharedPreferences midiLearn=getSharedPreferences("midi_learn",MODE_PRIVATE);
@@ -2254,7 +2283,7 @@ public final class MainActivity extends Activity {
             .putFloat("control_cutoff_"+layer,live.getFloat(p+"cutoff",100)).putFloat("control_reverb_"+layer,live.getFloat(p+"reverbSend",0)).putFloat("control_comp_"+layer,version>=13?live.getFloat(p+"compMix",0):0f).putFloat("control_chorus_"+layer,live.getFloat(p+"chorus",0)).putFloat("reverb_size_"+layer,live.getFloat(p+"reverbSize",55)).putFloat("reverb_damping_"+layer,live.getFloat(p+"reverbDamping",45)).putFloat("reverb_width_"+layer,live.getFloat(p+"reverbWidth",100))
             .putInt("route_channel_"+layer,live.getInt(p+"routeChannel",-1)).putInt("route_octave_"+layer,live.getInt(p+"routeOctave",0)).remove("route_low_"+layer).remove("route_high_"+layer).putInt("route_velocity_"+layer,live.getInt(p+"routeVelocity",0)).putInt("route_mode_"+layer,live.getInt(p+"routeMode",0)).putBoolean("route_sustain_"+layer,live.getBoolean(p+"routeSustain",true))
             .putInt("hammond_leslie_"+layer,live.getInt(p+"hammondLeslie",1)).putInt("hammond_percussion_"+layer,live.getInt(p+"hammondPercussion",0)).putInt("hammond_vibrato_"+layer,live.getInt(p+"hammondVibrato",0)).putInt("hammond_vibrato_type_"+layer,live.getInt(p+"hammondVibratoType",0)).putBoolean("hammond_perc_soft_"+layer,live.getBoolean(p+"hammondPercSoft",false)).putBoolean("hammond_perc_slow_"+layer,live.getBoolean(p+"hammondPercSlow",false)).putFloat("hammond_balance_"+layer,live.getFloat(p+"hammondBalance",.5f));
-            e.putInt("ep_preset_"+layer,live.getInt(p+"epPreset",0));for(int k=0;k<6;k++)e.putFloat("ep_control_"+layer+"_"+k,live.getFloat(p+"epControl"+k,EP_PRESETS[0][k]));
+            e.putInt("ep_preset_"+layer,live.getInt(p+"epPreset",0));for(int k=0;k<EP_COUNT;k++)e.putFloat("ep_control_"+layer+"_"+k,live.getFloat(p+"epControl"+k,k<6?EP_PRESETS[0][k]:EP_PANEL_DEFAULT[k-6]));
             for(int bar=0;bar<9;bar++)e.putInt("hammond_bar_"+layer+"_"+bar,live.getInt(p+"hammondBar"+bar,6));
             for(int control=0;control<4;control++)e.putFloat(new String[]{"hammond_click_","hammond_leakage_","hammond_drive_","hammond_level_"}[control]+layer,live.getFloat(p+"hammondExtra"+control,new float[]{.15f,.12f,.12f,.8f}[control]));
             for(int control=0;control<19;control++)e.putFloat("analog_control_"+layer+"_"+control,live.getFloat(p+"analogControl"+control,screen.analogControls[layer][control]));
@@ -3405,7 +3434,7 @@ public final class MainActivity extends Activity {
             SharedPreferences prefs=getSharedPreferences("layers",MODE_PRIVATE);JSONObject json=new JSONObject();json.put("format","ClassicPlayerAndroidLayerPreset");json.put("version",4);json.put("engine",screen.engineName(layer));json.put("sourceName",screen.layerNames[layer]);json.put("sourcePath",prefs.getString("npno_"+layer,prefs.getString("sf2_"+layer,prefs.getString("dx7_"+layer,""))));json.put("modulationEnabled",screen.modulationEnabled[layer]);
             if("NPNO".equals(screen.engineName(layer)))json.put("nordCategory",prefs.getString("nord_category_"+layer,NORD_CATEGORIES[0])).put("nordEq",prefs.getInt("nord_eq_mode_"+layer,-1));
             String presetKey=screen.engineName(layer).equals("SF2")?"preset_":screen.engineName(layer).equals("DX7")?"dx7_patch_":screen.engineName(layer).equals("ANALOG")?"analog_preset_":screen.engineName(layer).equals("RHODES")?"ep_preset_":"hammond_preset_";json.put("preset",prefs.getInt(presetKey+layer,0));
-            if("RHODES".equals(screen.engineName(layer)))for(int k=0;k<6;k++)json.put("epControl"+k,electricPianoControls(layer)[k]);
+            if("RHODES".equals(screen.engineName(layer)))for(int k=0;k<EP_COUNT;k++)json.put("epControl"+k,electricPianoControls(layer)[k]);
             json.put("volume",screen.layerVolumes[layer]).put("pan",screen.layerPan[layer]).put("attack",screen.layerAttack[layer]).put("release",screen.layerRelease[layer]).put("cutoff",screen.layerCutoff[layer]).put("reverbSend",screen.layerReverb[layer]).put("compMix",screen.layerCompMix[layer]).put("chorus",screen.layerChorus[layer]).put("mute",screen.muted[layer]).put("solo",screen.solo[layer]);
             json.put("sf2Original",screen.sf2OriginalSound[layer]);
             json.put("eqLow",screen.eqLow[layer]).put("eqMid",screen.eqMid[layer]).put("eqHigh",screen.eqHigh[layer]).put("eqLowFreq",screen.eqLowFreq[layer]).put("eqMidFreq",screen.eqMidFreq[layer]).put("eqHighFreq",screen.eqHighFreq[layer]).put("eqLowQ",screen.eqLowQ[layer]).put("eqMidQ",screen.eqMidQ[layer]).put("eqHighQ",screen.eqHighQ[layer]).put("eqHighPass",screen.eqHighPass[layer]).put("eqLowPass",screen.eqLowPass[layer]);
@@ -3451,7 +3480,7 @@ public final class MainActivity extends Activity {
         else if(engine.equals("ANALOG")){if(audioEngine!=null&&audioEngine.setAnalogPreset(layer,preset)){screen.setPresetName(layer,audioEngine.analogPresetName(preset));screen.setAnalogPresetDefaults(layer,preset);}}
         else if(engine.equals("RHODES")){
             electricPianoPreset(layer,preset);float[] values=electricPianoControls(layer);SharedPreferences.Editor e=prefs.edit();
-            for(int k=0;k<6;k++){values[k]=(float)json.optDouble("epControl"+k,values[k]);e.putFloat("ep_control_"+layer+"_"+k,values[k]);}e.apply();audioEngine.setElectricPianoControls(layer,values);
+            for(int k=0;k<EP_COUNT;k++){values[k]=(float)json.optDouble("epControl"+k,k<6?values[k]:EP_PANEL_DEFAULT[k-6]);e.putFloat("ep_control_"+layer+"_"+k,values[k]);}e.apply();audioEngine.setElectricPianoControls(layer,values);
         }
         else if(engine.equals("HAMMOND")){if(audioEngine!=null)audioEngine.setHammondPreset(layer,preset);prefs.edit().putInt("hammond_preset_"+layer,preset).apply();screen.setPresetName(layer,audioEngine==null?"Hammond":audioEngine.hammondPresetName(preset));}
         if(engine.equals("SF2"))screen.setSf2OriginalSound(layer,false);
@@ -3933,6 +3962,7 @@ public final class MainActivity extends Activity {
             String engine=engineNames[layer]==null?"":engineNames[layer].toUpperCase(java.util.Locale.ROOT);
             String name=layerNames[layer]==null?"":layerNames[layer].toLowerCase(java.util.Locale.ROOT);
             if(engine.startsWith("CONT")||engine.contains("DRUM"))return R.drawable.category_pad;
+            if(engine.equals("RHODES"))return R.drawable.rhodes_stage;
             if(engine.equals("DX7"))return R.drawable.category_piano_dx;
             if(engine.equals("NPNO"))return R.drawable.category_piano_nord;
             if(engine.equals("HAMMOND"))return R.drawable.category_organ;

@@ -22,6 +22,11 @@ final class MidiLearnMapping {
     static void save(SharedPreferences preferences, int layer, int target, int cc, int channel) {
         if (cc < 0 || cc > 127 || channel < 0 || channel > 15)
             throw new IllegalArgumentException("CC must be 0–127 and MIDI channel 0–15");
+        // Reassignment within a layer replaces an overlapping arrow/control binding.
+        for(int t=0;t<7;t++)if(t!=target&&(target>=5||t>=5)){
+            MidiLearnMapping old=load(preferences,layer,t);
+            if(old.cc==cc&&(old.channel<0||old.channel==channel))clear(preferences,layer,t);
+        }
         String key = key(layer, target);
         preferences.edit().putInt(key, cc).putInt(key + "_channel", channel)
                 .putBoolean(key + "_relative", false).apply();

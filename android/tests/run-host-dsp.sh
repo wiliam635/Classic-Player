@@ -3,8 +3,13 @@ set -eu
 cd "$(dirname "$0")/../.."
 build_dir="${TMPDIR:-/tmp}/classic-android-dsp-tests"
 mkdir -p "$build_dir"
+python3 android/tests/host/check_rhodes_schema.py
 msfa=third_party/msfa
-"${CXX:-clang++}" -std=c++17 -O2 -Iandroid/tests/host -I"$msfa" \
+extra_flags=(-fno-omit-frame-pointer)
+if [[ "${1:-}" == "--sanitize" ]]; then
+  extra_flags=(-fsanitize=address,undefined -fno-omit-frame-pointer)
+fi
+"${CXX:-clang++}" -std=c++17 -O2 "${extra_flags[@]}" -Iandroid/tests/host -I"$msfa" \
   -Iandroid/app/src/main/cpp/shim -Iandroid/app/src/main/cpp/nsmp \
   android/tests/host/audio_regression.cpp android/app/src/main/cpp/ep/ElectricPiano.cpp \
   android/app/src/main/cpp/NordPianoEngine.cpp android/app/src/main/cpp/NsmpEngine.cpp \

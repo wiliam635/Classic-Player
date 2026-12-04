@@ -73,4 +73,26 @@ static void masterTrim(){
     for(auto sample:out)assert(sample==expected);
     chorusMix=0;reverbBuffer.fill(0);
 }
-int main(){ceiling();pitchAndChannels();rhodes();masterTrim();std::cout<<"PASS: +6 dB final trim, peak ceiling, neutral bypass, release, Rhodes MIDI routing, channels, pedal, pitch, 64 voices, allocation-free audio\n";}
+
+static void panelEffects(){
+    static_assert(cr::numParams==49);
+    cr::PanelEffects fx;fx.prepare(44100);cr::Params p;
+    std::array<float,256> left{},right{},reference{};
+    for(int i=0;i<256;i++)left[i]=right[i]=reference[i]=.03f*std::sin(i*.12f);
+    forbidAllocation=true;fx.process(left.data(),right.data(),256,p);assert(left==reference&&right==reference);
+    p.panOn=p.compOn=p.chorusOn=p.phaserOn=p.delayOn=1;p.ampType=2;p.micType=1;
+    for(int n=0;n<200;n++){fx.process(left.data(),right.data(),256,p);for(int i=0;i<256;i++)assert(std::isfinite(left[i])&&std::isfinite(right[i]));}
+    forbidAllocation=false;
+    silence();++loadRequests[0];assert(Java_com_classickeys_classicplayer_PolySynthEngine_nativeActivateElectricPiano(nullptr,nullptr,0,loadRequests[0]));
+    auto& e=*epLayers[0];assert(e.panel.panOn==1);const float depth=e.panel.panDepth;applyControl(1,127,0);assert(e.panel.panRate==12&&e.panel.panDepth==depth);applyControl(1,0,0);assert(e.panel.panRate==.2f&&e.panel.panDepth==depth);
+    layerModulationEnabled[0]=false;applyControl(1,127,0);assert(e.panel.panRate==.2f);
+    layerModulationEnabled[0]=true;applyControl(64,127,0);assert(e.pedalEnvelope>0);sendAllNotesOff();assert(e.pedalEnvelope==0);
+    e.panel.panOn=e.panel.chorusOn=e.panel.delayOn=1;applyNoteOn(60,100,0);
+    std::array<int16_t,2050> odd{};forbidAllocation=true;
+    for(int frames:{1,255,256,257,1025})assert(renderClassicPlayerPcm(odd.data(),frames,false));
+    forbidAllocation=false;
+    layerReverbSend[0]=.5f;releaseLayer(0);assert(layerReverbSend[0]==.5f);
+    ++loadRequests[0];assert(Java_com_classickeys_classicplayer_PolySynthEngine_nativeActivateElectricPiano(nullptr,nullptr,0,loadRequests[0]));assert(layerReverbSend[0]==.5f);layerReverbSend[0]=0;
+    assert(hammondPresetTrim(4)<1&&hammondPresetTrim(16)>1&&hammondPresetTrim(-1)==1);
+}
+int main(){panelEffects();ceiling();pitchAndChannels();rhodes();masterTrim();std::cout<<"PASS: +6 dB final trim, peak ceiling, neutral bypass, release, Rhodes MIDI routing, channels, pedal, pitch, 64 voices, 49 panel parameters/effects, CC1 rate, reverb reload, Hammond trim, allocation-free audio\n";}

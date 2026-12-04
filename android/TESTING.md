@@ -100,3 +100,26 @@ Na validação física/CI, conferir também:
 Sem SDK/JDK local, o APK, a instrumentação, screenshots e as rotas físicas não
 foram executados nesta alteração. A revisão de delimitadores Java não equivale
 à compilação Java/Android.
+
+### Regressão Android 2
+
+Sem SDK, executar na raiz:
+
+```sh
+bash android/tests/run-host-dsp.sh
+bash android/tests/run-host-dsp.sh --sanitize
+```
+
+A suíte confere a ABI Java/C++ dos 49 parâmetros Rhodes (nomes, limites, padrões,
+passos), bypass exato do painel neutro, efeitos ativos sem NaN/Inf/alocação,
+CC1 alterando somente rate, pedal/panic, preservação do send de reverb ao recarregar,
+blocos de 1/255/256/257/1025 frames e trims do Hammond, além das regressões anteriores.
+O segundo comando usa AddressSanitizer e UndefinedBehaviorSanitizer.
+
+No CI/emulador, executar também `MidiLearnRegressionTest`, incluindo reatribuição
+mute → seta → mute e independência de canais. Em tablet, verificar rolagem de todas
+as seções Rhodes, foto/crédito, persistência de cada seção em Live Set/preset/backup,
+CC1 com o editor aberto, e voltar a um programa antigo sem ligar Vari-Pan novo.
+Comparar Leslie SLOW/FAST em fones e volume entre registros. Testar reverb antes e
+depois de trocar/recarregar o motor. Sem SDK/JRE local, essas verificações de UI,
+compilação Java/NDK e instrumentação permanecem pendentes.

@@ -24,6 +24,7 @@
 #include "NordPianoEngine.h"
 #include "NsmpEngine.h"
 #include "ep/ElectricPiano.h"
+#include "ep/AppEffects.h"
 #include "ep/Presets.h"
 #include "ep/OutputStage.h"
 #include "PeakCeiling.h"
@@ -41,6 +42,11 @@ static_assert(nord_android::maxVoices >= kMaximumPolyphony,
 constexpr int kHammondDelayFrames = 1204;
 constexpr int kHammondVibratoFrames = 1024; // > 10 ms up to 96 kHz
 constexpr float kHammondOutputCalibration = 3.25f;
+// Desktop sweep trim for the 33 registrations shared by the legacy Android engine.
+static float hammondPresetTrim(int preset){
+    static constexpr float db[]={0,0,0,0,-3.1f,3.3f,0,2.2f,0,0,2.3f,1.9f,3.6f,2.2f,2.3f,1.6f,4.1f,0,3.3f,0,3.7f,2,0,-1.7f,0,2.9f,3.5f,1.6f,0,0,3.4f,0,3.6f};
+    return preset>=0&&preset<33?std::pow(10.f,db[preset]/20.f):1.f;
+}
 
 std::array<tsf*, kLayerCount> fonts {};
 enum class EngineType : int { empty = 0, sf2 = 1, dx7 = 2, analog = 3, hammond = 4, nord = 7, nsmp = 8, electricPiano = 9 };
@@ -48,6 +54,9 @@ std::array<EngineType, kLayerCount> engineTypes {};
 std::array<std::atomic<int>,kLayerCount> loadRequests{};
 struct ElectricPianoLayer {
     ep::ElectricPiano piano;
+    cr::Params panel; cr::PanelEffects effects; cr::Noise noise; float pedalEnvelope=0;
+    std::array<bool,16> pedal{};
+    std::array<float,256> left{},right{};
     ep::Controls controls=ep::factoryPresets[0], smooth=ep::factoryPresets[0];
     std::array<float,16> volume{},expression{};
     float tone=0;double phase=0;
@@ -636,7 +645,7 @@ void sendAllNotesOff()
     for(auto& channel:physicalKeys)channel.fill(false);
     for(auto& layer:routedNotes)for(auto& channel:layer)channel.fill(0);
     for (int layer=0;layer<kLayerCount;++layer) {
-        if(epLayers[(size_t)layer])epLayers[(size_t)layer]->piano.reset();
+        if(epLayers[(size_t)layer]){auto& e=*epLayers[(size_t)layer];e.piano.reset();e.effects.reset();e.pedalEnvelope=0;e.pedal.fill(false);}
         if(fonts[(size_t)layer]!=nullptr)for(int ch=0;ch<16;++ch){tsf_channel_set_sustain(fonts[(size_t)layer],ch,0);tsf_channel_note_off_all(fonts[(size_t)layer],ch);}
         for(auto& voice:dxLayers[(size_t)layer].voices)if(voice.active&&voice.synth){voice.synth->keyup();voice.released=true;}
         // Panic must be immediate; a lost MIDI note-off must never leave an
@@ -1374,8 +1383,9 @@ static void applyNoteOn(jint note, jint velocity, jint midiChannel)
         else if(engineTypes[li]==EngineType::electricPiano&&epLayers[li]) {
             auto& e=*epLayers[li];
             e.piano.sustain(layerSustainEnabled[li]&&sustainDown[(size_t)midiChannel],midiChannel);
-            e.piano.setRelease(std::pow(4.0,2*e.controls[1]-1)*std::max(.1,(double)layerRelease[li]/.2));
-            e.piano.noteOn(routedNote,routedVelocity/127.0f,midiChannel);
+            e.piano.setRelease(std::pow(4.0,2*e.controls[1]-1)*std::pow(2.,e.panel.damper/100.)*std::max(.1,(double)layerRelease[li]/.2));
+            e.piano.setVoicing(e.panel.tuning,e.panel.mechNoise,e.panel.timbre,e.panel.hardness,e.panel.strike,e.panel.model);
+            e.piano.noteOn(routedNote,cr::velocityResponse(routedVelocity/127.0f,e.panel),midiChannel);
         }
         else if(engineTypes[li]==EngineType::nsmp) {
             nsmp_android::noteOn(nsmpLayers[li],routedNote,routedVelocity,midiChannel,
@@ -1525,11 +1535,11 @@ static void applyControl(jint controller, jint value, jint midiChannel)
         const auto li=(size_t)layer;
         if(engineTypes[li]!=EngineType::electricPiano||!epLayers[li]||(layerMidiChannel[li]>=0&&layerMidiChannel[li]!=midiChannel))continue;
         auto& e=*epLayers[li];const int cc=controller&127;const float v=(value&127)/127.0f;
-        if(cc==1&&layerModulationEnabled[li])e.controls[5]=v;
+        if(cc==1&&layerModulationEnabled[li])e.panel.panRate=.2f+11.8f*v;
         if(cc==7)e.volume[(size_t)midiChannel]=v;
         if(cc==11)e.expression[(size_t)midiChannel]=v;
         if(cc==7||cc==11)e.piano.setChannelGain(midiChannel,e.volume[(size_t)midiChannel]*e.expression[(size_t)midiChannel]);
-        if(cc==64)e.piano.sustain(layerSustainEnabled[li]&&(((value&127)>=64)!=sustainInverted.load(std::memory_order_relaxed)),midiChannel);
+        if(cc==64){const bool down=layerSustainEnabled[li]&&(((value&127)>=64)!=sustainInverted.load(std::memory_order_relaxed));if(down!=e.pedal[(size_t)midiChannel])e.pedalEnvelope=e.panel.pedalNoise*.008f;e.pedal[(size_t)midiChannel]=down;e.piano.sustain(down,midiChannel);}
         if(cc==120||cc==123){e.piano.allNotesOff(midiChannel,cc==120);routedNotes[li][(size_t)midiChannel].fill(0);}
         if(cc==121){e.volume[(size_t)midiChannel]=e.expression[(size_t)midiChannel]=1;e.piano.setChannelGain(midiChannel,1);e.piano.sustain(false,midiChannel);e.piano.pitchBend(midiChannel,8192);}
     }
@@ -1759,16 +1769,23 @@ static bool renderClassicPlayerPcmImpl(int16_t* output,int frames,bool realtime)
         if(engineTypes[(size_t)layer]==EngineType::sf2 && font!=nullptr) tsf_render_float(font, scratch.data(), frames, TSF_FALSE);
         else if(engineTypes[li]==EngineType::electricPiano&&epLayers[li]){
             auto& e=*epLayers[li];const float smoothing=1.0f-std::exp(-1.0f/(.02f*kSampleRate));
-            e.piano.setRelease(std::pow(4.0,2*e.controls[1]-1)*std::max(.1,(double)layerRelease[li]/.2));
+            e.piano.setRelease(std::pow(4.0,2*e.controls[1]-1)*std::pow(2.,e.panel.damper/100.)*std::max(.1,(double)layerRelease[li]/.2));
             for(int frame=0;frame<frames;++frame){
                 for(size_t k=0;k<6;++k)e.smooth[k]+=(e.controls[k]-e.smooth[k])*smoothing;
-                float x=0;e.piano.process(&x,1);x*=ep::outputCalibration;
+                float x=0;e.piano.process(&x,1);// The Android final mix already supplies the desktop +6 dB trim.
+                x*=ep::outputCalibration/1.995262315f;
+                if(e.pedalEnvelope>1.e-8f){x+=e.noise.next()*e.pedalEnvelope;e.pedalEnvelope*=std::exp(-1.f/(.012f*kSampleRate));}
+                x*=cr::dbToGain(e.panel.level)*(e.panel.volume/.75f);
                 const float drive=e.smooth[3];if(drive>0)x=std::tanh(x*(1+4*drive))/(1+2*drive);
                 const float a=1.0f-std::exp(-6.2831853f*(500*std::pow(30.0f,e.smooth[2]))/kSampleRate);
                 e.tone+=a*(x-e.tone);x=e.tone*e.smooth[0];
                 e.phase+=(.5+11.5*e.smooth[4])/kSampleRate;e.phase-=std::floor(e.phase);
                 const float pan=e.smooth[5]*std::sin(e.phase*6.283185307179586);
-                scratch[(size_t)frame*2]=x*(1-pan);scratch[(size_t)frame*2+1]=x*(1+pan);
+                const int pos=frame%256;e.left[(size_t)pos]=x*(1-pan);e.right[(size_t)pos]=x*(1+pan);
+                if(pos==255||frame==frames-1){const int count=pos+1,start=frame-pos;
+                    e.effects.process(e.left.data(),e.right.data(),count,e.panel);
+                    for(int j=0;j<count;++j){scratch[(size_t)(start+j)*2]=e.left[(size_t)j];scratch[(size_t)(start+j)*2+1]=e.right[(size_t)j];}}
+
             }
         }
         else if(engineTypes[li]==EngineType::nsmp){
@@ -1904,13 +1921,13 @@ static bool renderClassicPlayerPcmImpl(int16_t* output,int frames,bool realtime)
                     const float modulation=hammondSine(organ.rotorPhase[(size_t)rotor])*organ.rotaryDepth;
                     auto& delay=organ.rotaryDelay[(size_t)rotor];
                     delay[(size_t)organ.rotaryDelayPosition]=bands[rotor];
-                    const double offset=(.008+modulation*(rotor?.00045:.00015))*kSampleRate;
+                    const double offset=(.006+modulation*(rotor?.00012:.00006))*kSampleRate;
                     const int whole=(int)std::floor(offset),size=(int)delay.size();
                     const int a=(organ.rotaryDelayPosition-whole+size)%size,b=(a+size-1)%size;
                     const float fraction=(float)(offset-whole);
                     const float rotated=(delay[(size_t)a]+fraction*(delay[(size_t)b]-delay[(size_t)a]))
-                            *(.7f+modulation*(rotor?.12f:.08f))*bandGain[rotor];
-                    const float pan=modulation*(rotor?.65f:.4f);
+                            *(.82f+modulation*(rotor?.05f:.03f))*bandGain[rotor];
+                    const float pan=std::clamp(modulation*(rotor?1.f:-.7f),-1.f,1.f);
                     left+=rotated*std::sqrt(.5f*(1.0f-pan));
                     right+=rotated*std::sqrt(.5f*(1.0f+pan));
                 }
@@ -2013,7 +2030,7 @@ static bool renderClassicPlayerPcmImpl(int16_t* output,int frames,bool realtime)
         }
         const float targetLayer = layerGains[(size_t) layer];
         const float outputCalibration=engineTypes[li]==EngineType::hammond
-                ?kHammondOutputCalibration:1.0f;
+                ?kHammondOutputCalibration*hammondPresetTrim(hammondLayers[li].preset):1.0f;
         const float targetMaster = masterGain*blockFade;
         // Gain changes are smoothed per block to avoid clicks when a fader is
         // moved while notes are sounding.
@@ -2193,7 +2210,7 @@ Java_com_classickeys_classicplayer_PolySynthEngine_nativeActivateElectricPiano(J
     if(layer<0||layer>=kLayerCount)return JNI_FALSE;
     try{
     // Construction/EQ fitting is expensive: always prepare off the audio thread and outside synthMutex.
-    auto next=std::make_unique<ElectricPianoLayer>();next->piano.prepare(kSampleRate);
+    auto next=std::make_unique<ElectricPianoLayer>();next->piano.prepare(kSampleRate);next->effects.prepare(kSampleRate);next->panel.panOn=1;
     std::lock_guard<std::mutex> lock(synthMutex);if(loadRequests[(size_t)layer].load()!=request)return JNI_FALSE;releaseLayer(layer);
     epLayers[(size_t)layer]=std::move(next);engineTypes[(size_t)layer]=EngineType::electricPiano;
     layerRelease[(size_t)layer]=0;layerModulationEnabled[(size_t)layer]=true;distributeLayerVoiceBudgets();return JNI_TRUE;
@@ -2202,9 +2219,10 @@ Java_com_classickeys_classicplayer_PolySynthEngine_nativeActivateElectricPiano(J
 extern "C" JNIEXPORT void JNICALL
 Java_com_classickeys_classicplayer_PolySynthEngine_nativeElectricPianoControls(JNIEnv* env,jclass,jint layer,jfloatArray data){
     if(layer<0||layer>=kLayerCount||!data||env->GetArrayLength(data)<6)return;
-    float values[6];env->GetFloatArrayRegion(data,0,6,values);
+    float values[6+cr::numParams];const int count=std::min((int)env->GetArrayLength(data),6+cr::numParams);env->GetFloatArrayRegion(data,0,count,values);
     std::lock_guard<std::mutex> lock(synthMutex);if(!epLayers[(size_t)layer])return;
     for(size_t i=0;i<6;++i)epLayers[(size_t)layer]->controls[i]=std::isfinite(values[i])?std::clamp(values[i],0.0f,1.0f):0;
+    for(int i=6;i<count;++i){const auto& p=cr::paramTable[i-6];float v=std::isfinite(values[i])?std::clamp(values[i],p.lo,p.hi):p.def;epLayers[(size_t)layer]->panel.*(p.member)=p.step>0?std::round(v):v;}
 }
 
 extern "C" JNIEXPORT jint JNICALL

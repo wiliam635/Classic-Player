@@ -110,3 +110,27 @@ reais do dispositivo USB e oferecer atribuição de pares por layer, incluindo
 persistência, fallback e testes em interfaces multicanais. Estimativa inicial:
 5–10 dias de desenvolvimento e 2–3 dias de validação em hardware, sujeita aos
 descritores e formatos aceitos pelas interfaces.
+
+### Atualização Android 2 (desktop até 53cbe79)
+
+Classic Rhodes mantém os seis controles legados e acrescenta os 49 parâmetros do
+painel desktop, em seções de até três knobs por linha, no painel com rolagem.
+Mech/Pedal Noise, voicing, compressor, chorus, phaser, delay, Vari-Pan e Amp/Cab/Mic
+são processados pelo DSP importado. Sync usa 120 BPM (não há relógio de host no app).
+CC1 altera a taxa do Vari-Pan (0,2–12 Hz); não altera sua profundidade.
+Novas layers e seleção de presets de fábrica ligam Vari-Pan; programas antigos
+sem os campos novos mantêm o painel neutro e o tremolo legado. Os 55 valores são
+salvos no Live Set, preset exportado e preferências incluídas no backup.
+O trim importado é compensado antes do mix Android, que já aplica +6 dB.
+
+A foto da layer Rhodes é “Rhodes Mark III”, Fetz / Wikimedia Commons, domínio
+público; recortada, redimensionada e clareada no desktop.
+Fonte: https://commons.wikimedia.org/wiki/File:Rhodes_Mark_III.jpg
+O crédito também aparece no editor da layer.
+
+O Hammond legado recebe o Leslie com pan oposto entre drum e horn e o nivelamento
+dos 33 registros compartilhados. Continua usando apenas o reverb da layer.
+A troca para Classic B3, seus controles finos e seu novo catálogo não foi portada;
+veja `../RELATORIO-ANDROID2.md` para a avaliação das dependências JUCE.
+Aprender uma seta substitui o controle anterior da mesma layer no mesmo CC/canal,
+e aprender um controle substitui a seta anterior. Canais diferentes são preservados.
