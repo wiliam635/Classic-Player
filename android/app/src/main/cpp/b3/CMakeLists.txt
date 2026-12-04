@@ -14,6 +14,7 @@ target_compile_definitions(classic_b3 PRIVATE juce=classic_b3_juce
     JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0 JUCE_USE_FLAC=0 JUCE_USE_OGGVORBIS=0 JUCE_USE_MP3AUDIOFORMAT=0)
 target_compile_options(classic_b3 PRIVATE -O3 -fno-math-errno)
 if(ANDROID)
-    target_include_directories(classic_b3 PRIVATE android-compat)
+    # JUCE only recognises Android when told; otherwise __linux__ selects desktop Linux.
+    target_compile_definitions(classic_b3 PRIVATE JUCE_ANDROID=1)
     target_link_libraries(classic_b3 PRIVATE android log)
 endif()
