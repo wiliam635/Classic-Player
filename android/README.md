@@ -117,8 +117,9 @@ Classic Rhodes mantém os seis controles legados e acrescenta os 49 parâmetros 
 painel desktop, em seções de até três knobs por linha, no painel com rolagem.
 Mech/Pedal Noise, voicing, compressor, chorus, phaser, delay, Vari-Pan e Amp/Cab/Mic
 são processados pelo DSP importado. Sync usa 120 BPM (não há relógio de host no app).
-CC1 altera a taxa do Vari-Pan (0,2–12 Hz); não altera sua profundidade.
-Novas layers e seleção de presets de fábrica ligam Vari-Pan; programas antigos
+CC1 altera a taxa do Vari-Pan (0–12 Hz); não altera sua profundidade.
+Novas layers e seleção de presets de fábrica deixam Vari-Pan habilitado com RATE
+em zero: efeito desligado até aumentar RATE pelo knob ou CC1, mesmo com Sync. Programas antigos
 sem os campos novos mantêm o painel neutro e o tremolo legado. Os 55 valores são
 salvos no Live Set, preset exportado e preferências incluídas no backup.
 O trim importado é compensado antes do mix Android, que já aplica +6 dB.
@@ -134,3 +135,7 @@ A troca para Classic B3, seus controles finos e seu novo catálogo não foi port
 veja `../RELATORIO-ANDROID2.md` para a avaliação das dependências JUCE.
 Aprender uma seta substitui o controle anterior da mesma layer no mesmo CC/canal,
 e aprender um controle substitui a seta anterior. Canais diferentes são preservados.
+
+Ao selecionar qualquer registro Hammond, a percussão vem OFF e KEY CLICK fica
+no máximo em 10%; layers novas começam em 10%. Valores salvos de percussão e
+click continuam carregando sem limitar os ajustes do usuário.

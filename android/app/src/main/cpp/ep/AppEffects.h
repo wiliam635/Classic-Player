@@ -318,7 +318,7 @@ struct VariPan
     void reset() { lfo.reset(); shaped = 0; }
     void process(float* l, float* r, int n, const Params& p)
     {
-        on.target = p.panOn; depth.target = p.panDepth;
+        on.target = p.panRate > 0.f ? p.panOn : 0.f; depth.target = p.panDepth;
         const double hz = p.panSync > 0.5f ? syncedHz(p.panRate, 0.2f, 12.f, p.tempo) : p.panRate;
         const int wave = (int) std::lround(p.panWave);
         const float k = 1.f - decayCoef(0.0015 + 0.03 * p.panSmooth * p.panSmooth, sr);

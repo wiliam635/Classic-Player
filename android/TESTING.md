@@ -123,3 +123,11 @@ CC1 com o editor aberto, e voltar a um programa antigo sem ligar Vari-Pan novo.
 Comparar Leslie SLOW/FAST em fones e volume entre registros. Testar reverb antes e
 depois de trocar/recarregar o motor. Sem SDK/JRE local, essas verificações de UI,
 compilação Java/NDK e instrumentação permanecem pendentes.
+
+Regressões Android 3: a suíte host verifica RATE padrão zero, bypass exato do
+Vari-Pan em RATE zero com/sem Sync, efeito audível com RATE positivo, CC1 de
+0 a 12 Hz sem alterar depth e percussão OFF/click ≤10% em todos os registros
+Hammond (preservando click menor). No dispositivo, conferir os sete presets
+Rhodes com RATE zero, knob até zero e programas antigos com RATE/click/percussão
+customizados preservados após salvar/carregar e backup. Os testes instrumentados
+existentes não contêm expectativas dos defaults antigos que precisem de ajuste.

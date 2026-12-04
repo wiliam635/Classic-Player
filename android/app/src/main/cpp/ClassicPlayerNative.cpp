@@ -389,7 +389,7 @@ struct HammondLayer {
     bool modulationWheelOverride=false;
     std::array<float,9> bars{};
     std::array<float,9> smoothedBars{};
-    float click=0.15f, leakage=0.12f, drive=0.12f, level=0.8f;
+    float click=0.1f, leakage=0.12f, drive=0.12f, level=0.8f;
     std::array<HammondVoice,kVoicePoolCapacity> voices{};
     std::array<double,2> rotorPhase{};
     float crossover=0.0f,rotaryDepth=0.0f;
@@ -1051,7 +1051,7 @@ Java_com_classickeys_classicplayer_PolySynthEngine_nativeSetHammondPreset(JNIEnv
     if(layer<0||layer>=kLayerCount||preset<0||preset>=(int)hammondNames.size())return JNI_FALSE;
     std::lock_guard<std::mutex> lock(synthMutex); auto& organ=hammondLayers[(size_t)layer]; organ.preset=preset; organ.bars=hammondBars[(size_t)preset];
     organ.leslie=preset==28?2:1; organ.manualLeslie=organ.leslie;organ.modulationWheelOverride=false;
-    organ.percussion=preset==3||preset==29?3:0;organ.percussionSoft=false;organ.percussionSlow=false; organ.voices={}; return JNI_TRUE;
+    organ.percussion=0;organ.click=std::min(organ.click,.1f);organ.percussionSoft=false;organ.percussionSlow=false; organ.voices={}; return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -1535,7 +1535,7 @@ static void applyControl(jint controller, jint value, jint midiChannel)
         const auto li=(size_t)layer;
         if(engineTypes[li]!=EngineType::electricPiano||!epLayers[li]||(layerMidiChannel[li]>=0&&layerMidiChannel[li]!=midiChannel))continue;
         auto& e=*epLayers[li];const int cc=controller&127;const float v=(value&127)/127.0f;
-        if(cc==1&&layerModulationEnabled[li])e.panel.panRate=.2f+11.8f*v;
+        if(cc==1&&layerModulationEnabled[li])e.panel.panRate=12.f*v;
         if(cc==7)e.volume[(size_t)midiChannel]=v;
         if(cc==11)e.expression[(size_t)midiChannel]=v;
         if(cc==7||cc==11)e.piano.setChannelGain(midiChannel,e.volume[(size_t)midiChannel]*e.expression[(size_t)midiChannel]);
