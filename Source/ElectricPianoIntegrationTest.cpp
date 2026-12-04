@@ -43,6 +43,36 @@ int main(){CLASSIC_INSTALL_CRASH_TRACE();juce::ScopedJuceInitialiser_GUI init;tr
     // Isolated storage preserves the user's programs and installed settings.
     const auto root=juce::File::getCurrentWorkingDirectory().getChildFile("ep-integration-"+juce::Uuid().toString());
     check(root.createDirectory().wasOk(),"storage");
+    { // switching a layer OFF and ON again must keep everything the user set
+        auto toggled=std::make_unique<ClassicPlayerAudioProcessor>(root.getChildFile("offon"));
+        ContinuousPadRegressionAccess::activateForTest(*toggled);
+        toggled->prepareToPlay(48000,512);
+        juce::AudioBuffer<float> audio(toggled->getTotalNumOutputChannels(),512);juce::MidiBuffer none;
+        auto run=[&]{for(int block=0;block<4;++block){audio.clear();none.clear();toggled->processBlock(audio,none);}};
+        auto snapshot=[&]{juce::MemoryBlock data;toggled->getStateInformation(data);
+            auto xml=juce::AudioProcessor::getXmlFromBinary(data.getData(),int(data.getSize()));
+            check(xml!=nullptr,"state xml");return xml->toString();};
+        std::string failures;
+        for(auto type:{Type::sf2,Type::dx7,Type::analog,Type::drumPads,Type::hammond,Type::continuousPads,
+                       Type::nord,Type::nordSample,Type::nordOrgan,Type::electricPiano}){
+            toggled->setLayerType(0,type);
+            if(type==Type::electricPiano){auto c=toggled->electricPianoConfig(0);c.preset=-1;c.controls[0]=.31f;c.panel.panRate=2.5f;toggled->setElectricPianoConfig(0,c);}
+            if(type==Type::hammond){auto c=toggled->hammondConfig(0);c.preset=-1;c.bars={1,2,3,4,5,6,7,8,1};c.drive=.37f;toggled->setHammondConfig(0,c);}
+            if(type==Type::analog){auto c=toggled->analogSynthConfig(0);c.oscillator2Enabled=!c.oscillator2Enabled;toggled->setAnalogSynthConfig(0,c);}
+            // Settings shared by every kind of layer.
+            {auto c=toggled->layerConfig(0);c.octave=1;c.reverb=37.0f;c.midiChannel=3;toggled->setLayerConfig(0,c);}
+            run();const auto before=snapshot();
+            toggled->setLayerOff(0,true);run();toggled->setLayerOff(0,false);run();
+            const auto after=snapshot();
+            if(before!=after){
+                juce::StringArray a,b;a.addLines(before);b.addLines(after);
+                for(int line=0;line<juce::jmin(a.size(),b.size());++line)if(a[line]!=b[line]){
+                    failures+="type "+std::to_string(int(type))+": "+a[line].trim().toStdString()+" -> "+b[line].trim().toStdString()+"\n";break;}
+                if(a.size()!=b.size())failures+="type "+std::to_string(int(type))+": state size changed\n";
+            }
+        }
+        std::cout<<failures;check(failures.empty(),"off/on changed the layer settings");
+    }
     auto processor=std::make_unique<ClassicPlayerAudioProcessor>(root.getChildFile("data"));
     { // arrows learned to controller buttons must change the timbre, even if the CC had another job
         using Target=ClassicPlayerAudioProcessor::LearnTarget;

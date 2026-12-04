@@ -1303,7 +1303,9 @@ void ClassicPlayerAudioProcessor::processBlock(juce::AudioBuffer<float>& hostOut
         stored.organReverb = after.organReverb;
     }
     electricPianoEngine.process(buffer, midi, pianoRouting, &routedMidiBuffers);
-    for(int i=0;i<activeLayers;++i)if(layerType(i)==LayerType::electricPiano){
+    // A layer that is OFF was never copied into pianoRouting: writing it back would replace the
+    // stored sound with the default one.
+    for(int i=0;i<activeLayers;++i)if(!layerWasOff[(size_t)i]&&layerType(i)==LayerType::electricPiano){
         auto& stored=electricPianoLayerConfigs[(size_t)i];const auto& live=pianoRouting[(size_t)i];
         stored.controls=live.controls;stored.panel=live.panel;stored.preset=live.preset;stored.cc=live.cc;stored.channel=live.channel;stored.learning=live.learning;
     }
