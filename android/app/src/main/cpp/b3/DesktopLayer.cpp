@@ -14,7 +14,8 @@ void DesktopLayer::reset(){impl->reset();}
 void DesktopLayer::process(float* output,int count,const DesktopRouting& c){auto& l=*impl;
  for(int s=0;s<count;s++){l.l[s]=output[2*s];l.r[s]=output[2*s+1];}
  float* ptr[]={l.l.data(),l.r.data()};juce::AudioBuffer<float> view(ptr,2,count);
- NordEffectSettings fx;fx.chorusMix=c.chorus;l.fx.process(view,fx);
+ NordEffectSettings fx;fx.chorusMix=c.chorus*100; // layer value is 0..1, the desktop effect takes percent
+l.fx.process(view,fx);
  juce::Reverb::Parameters rp;rp.roomSize=c.size/100;rp.damping=c.damping/100;rp.width=c.width/100;setLayerReverbMix(rp,c.reverb,.4f);l.reverb.setParameters(rp);l.reverb.processStereo(ptr[0],ptr[1],count);
  l.peak=view.getMagnitude(0,count);
  l.eq.setParameters(c.low,c.mid,c.high,44100,c.lowHz,c.midHz,c.highHz,c.lowQ,c.midQ,c.highQ);

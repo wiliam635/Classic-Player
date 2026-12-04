@@ -43,7 +43,7 @@ extern "C" void referenceRhodesRender(void* p,float* output,int n){auto& l=*stat
   float depth=l.depth.getNextValue();l.phase+=l.speed.getNextValue()/44100.0;l.phase-=std::floor(l.phase);float pan=depth*std::sin(2*3.14159265358979323846*l.phase);left[s]=x*(1-pan);right[s]=x*(1+pan);gains[s]=l.gain.getNextValue()*l.level.getNextValue();pans[s]=l.pan.getNextValue();
  }
  for(int start=0;start<n;start+=256)l.effects.process(left.data()+start,right.data()+start,std::min(256,n-start),l.panel);
- float* ptr[]={left.data(),right.data()};juce::AudioBuffer<float> view(ptr,2,n);NordEffectSettings fx;fx.chorusMix=c.chorus;l.layerEffects.process(view,fx);
+ float* ptr[]={left.data(),right.data()};juce::AudioBuffer<float> view(ptr,2,n);NordEffectSettings fx;fx.chorusMix=c.chorus*100;l.layerEffects.process(view,fx);
  juce::Reverb::Parameters rp;rp.roomSize=c.size/100;rp.damping=c.damping/100;rp.width=c.width/100;setLayerReverbMix(rp,c.reverb,.4f);l.reverb.setParameters(rp);l.reverb.processStereo(ptr[0],ptr[1],n);
  l.eq.setParameters(c.low,c.mid,c.high,44100,c.lowHz,c.midHz,c.highHz,c.lowQ,c.midQ,c.highQ);
  for(int s=0;s<n;s++)for(int ch=0;ch<2;ch++){float x=ptr[ch][s];if(c.cutoff<99.5f){float f=40.f*std::pow(450.f,c.cutoff/100);float a=float(1-std::exp(-2*3.14159265358979323846*std::min(double(f),44100*.45)/44100));l.lowpass[ch]+=a*(x-l.lowpass[ch]);x=l.lowpass[ch];}
