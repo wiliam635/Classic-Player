@@ -921,7 +921,7 @@ void SampleEngine::renderLayer(Layer& layer, juce::AudioBuffer<float>& output,
             return;
         }
 
-        if (layer.pianoLoaded && message.isPitchWheel())
+        if (layer.pianoLoaded && message.isPitchWheel() && routing.pitchBendEnabled)
         {
             const auto channel = juce::jlimit(1, 16, message.getChannel());
             layer.pitchBendValue[(size_t) channel - 1] = juce::jlimit(-1.0f, 1.0f,
@@ -1115,6 +1115,8 @@ void SampleEngine::renderLayer(Layer& layer, juce::AudioBuffer<float>& output,
           for (size_t c = 0; c < 16; ++c)
           {
               const auto gainTarget = layer.cc7[c] * layer.cc11[c];
+              // Switching the layer's pitch bend off also lets go of a bend already applied.
+              if (!routing.pitchBendEnabled) layer.pitchBendValue[c] = 0.0f;
               const auto ratioTarget = layer.pitchBendValue[c] == 0.0f ? 1.0f
                   : std::pow(2.0f, static_cast<float>(pitchBendSemitones / 12.0) * layer.pitchBendValue[c]);
               gainStart[c] = layer.channelGainNow[c];

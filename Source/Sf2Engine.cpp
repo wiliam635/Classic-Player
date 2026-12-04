@@ -1134,6 +1134,9 @@ void Sf2Engine::setConfig(int index, const LayerConfig& config)
             fluid_synth_cc(layer.synth.get(), channel, 1, 0);
     if (!config.modulationEnabled)
         layer.modulationAmount = 0.0f;
+    if (layer.config.pitchBendEnabled && !config.pitchBendEnabled && layer.synth != nullptr)
+        for (int channel = 0; channel < 16; ++channel)
+            fluid_synth_pitch_bend(layer.synth.get(), channel, 8192); // release a held bend
     const auto newPolyphony = juce::jlimit(64, maxPolyphonyPerLayer, config.polyphony);
     if (layer.synth != nullptr && layer.config.polyphony != newPolyphony)
         fluid_synth_set_polyphony(layer.synth.get(), newPolyphony);
@@ -1163,6 +1166,9 @@ void Sf2Engine::setRuntimeConfig(int index, const LayerConfig& config)
             fluid_synth_cc(layer.synth.get(), channel, 1, 0);
     if (!config.modulationEnabled)
         layer.modulationAmount = 0.0f;
+    if (layer.config.pitchBendEnabled && !config.pitchBendEnabled && layer.synth != nullptr)
+        for (int channel = 0; channel < 16; ++channel)
+            fluid_synth_pitch_bend(layer.synth.get(), channel, 8192); // release a held bend
     const auto newPolyphony = juce::jlimit(64, maxPolyphonyPerLayer, config.polyphony);
     if (layer.synth != nullptr && layer.config.polyphony != newPolyphony)
         fluid_synth_set_polyphony(layer.synth.get(), newPolyphony);

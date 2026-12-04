@@ -759,6 +759,8 @@ void Dx7Engine::render(int layerIndex, Layer& layer, const Sf2Engine::LayerConfi
             dispatch(layer, config, event.getMessage());
             if (useHost) ++host; else ++routed;
         }
+        // Switching the layer's pitch bend off also lets go of a bend already applied.
+        if (!config.pitchBendEnabled) controllers.values_[kControllerPitch] = 8192;
         const auto desiredModulation = config.modulationEnabled ? layer.modulationValue : 0;
         if (desiredModulation != activeModulation)
         {

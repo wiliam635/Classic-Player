@@ -1022,7 +1022,7 @@ void AnalogSynthEngine::process(juce::AudioBuffer<float>& mainOutput, const juce
 
             const auto pitchDepth = config.lfoToPitch + layer.modWheel * config.modWheelToPitch;
             const auto pitchRatio = std::exp2(
-                (layer.pitchBendSemitones + lfo * pitchDepth) / 12.0f);
+                ((config.routing.pitchBendEnabled ? layer.pitchBendSemitones : 0.0f) + lfo * pitchDepth) / 12.0f);
             size_t survivors = 0;
             for (size_t i = 0; i < activeCount; ++i)
             {
